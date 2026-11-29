@@ -2,6 +2,13 @@
 .env.*
 !.env.example
 
+.env
+.DS_Store
+node_modules/
+__pycache__/
+.venv/
+dist/
+
 # Python tool caches
 .mypy_cache/
 .ruff_cache/
