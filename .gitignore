@@ -1,0 +1,16 @@
+# Secrets: any env file except the example template
+.env.*
+!.env.example
+
+# Python tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
