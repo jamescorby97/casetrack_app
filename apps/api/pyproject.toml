@@ -1,0 +1,30 @@
+[project]
+name = "casetrack-api"
+version = "0.1.0"
+description = "Casetrack backend API"
+readme = "README.md"
+authors = [
+    { name = "James Corby", email = "jamespatrickcorby@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi[standard]>=0.165.2",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Lets tests `import app` from apps/api without installing it as a package.
+pythonpath = ["."]
+# Show a summary of skipped/failed tests at the end.
+addopts = "-ra"
