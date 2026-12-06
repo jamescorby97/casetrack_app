@@ -21,3 +21,5 @@ htmlcov/
 *.tfstate
 *.tfstate.*
 *.tfvars
+
+CLAUDE.md
