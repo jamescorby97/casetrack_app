@@ -20,7 +20,7 @@ from app.modules.identity.dependencies import SESSION_COOKIE
 from app.modules.identity.models import Adviser, AdviserSession, RecoveryCode
 from app.scripts import reset_two_factor
 from tests.conftest import Clock, use_session_token
-from tests.factories import make_adviser, make_firm
+from tests.factories import as_owner, make_adviser, make_firm
 
 PASSWORD = "blue-kettle-river-42"
 WRONG = {"detail": "That code isn't right. Please try again."}
@@ -421,12 +421,13 @@ def test_reset_clears_2fa_and_logs_out_everywhere(
     db.refresh(adviser)
     assert adviser.totp_enabled is False
     assert adviser.totp_secret is None
-    assert (
-        db.scalars(
-            select(RecoveryCode).where(RecoveryCode.adviser_id == adviser.id)
-        ).all()
-        == []
-    )
+    with as_owner(db):
+        assert (
+            db.scalars(
+                select(RecoveryCode).where(RecoveryCode.adviser_id == adviser.id)
+            ).all()
+            == []
+        )
     assert client.get("/auth/me").status_code == 401
     # At the next login they're asked to set 2FA up again.
     clock.advance(minutes=1)

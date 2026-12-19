@@ -13,8 +13,9 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.firm_context import set_context
 from app.modules.identity.models import Adviser, Firm
-from tests.factories import make_adviser, make_firm
+from tests.factories import as_owner, make_adviser, make_firm
 
 
 def test_firm_gets_id_and_created_at(db: Session) -> None:
@@ -42,14 +43,15 @@ def test_firm_names_do_not_have_to_be_unique(db: Session) -> None:
     make_firm(db, name="Smith Mortgages")
     make_firm(db, name="Smith Mortgages")
 
-    assert db.query(Firm).filter_by(name="Smith Mortgages").count() == 2
+    with as_owner(db):
+        assert db.query(Firm).filter_by(name="Smith Mortgages").count() == 2
 
 
 def test_invite_codes_must_be_unique(db: Session) -> None:
-    db.add(Firm(name="First", invite_code="SAMECODE"))
-    db.flush()
-    db.add(Firm(name="Second", invite_code="SAMECODE"))
+    first = make_firm(db, name="First")
+    second = make_firm(db, name="Second")  # now acting as the second firm
 
+    second.invite_code = first.invite_code
     with pytest.raises(IntegrityError, match="uq_firms_invite_code"):
         db.flush()
 
@@ -67,9 +69,12 @@ def test_email_must_be_stored_in_lowercase(db: Session) -> None:
 
 
 def test_adviser_must_belong_to_an_existing_firm(db: Session) -> None:
+    missing_firm_id, adviser_id = uuid.uuid4(), uuid.uuid4()  # no such firm
+    set_context(db, firm_id=missing_firm_id, adviser_id=adviser_id)
     db.add(
         Adviser(
-            firm_id=uuid.uuid4(),  # no firm with this id
+            id=adviser_id,
+            firm_id=missing_firm_id,
             email="nofirm@example.com",
             full_name="No Firm",
             password_hash="x",

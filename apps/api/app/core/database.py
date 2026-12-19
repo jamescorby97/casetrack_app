@@ -8,6 +8,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
+from app.core.firm_context import clear_context
 
 # Predictable names for indexes and constraints, so Alembic migrations are stable.
 NAMING_CONVENTION = {
@@ -51,6 +52,9 @@ def get_db(session_factory: SessionFactory) -> Iterator[Session]:
     The factory is a dependency so tests can point it at the test database.
     """
     with session_factory.begin() as session:
+        # Every request starts acting for nobody, until the session check
+        # says who it is (see app/core/firm_context.py).
+        clear_context(session)
         yield session
 
 

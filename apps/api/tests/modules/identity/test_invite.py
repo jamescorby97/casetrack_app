@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.modules.identity.service import INVITE_CODE_ALPHABET
 from tests.auth_helpers import TEST_PASSWORD, logged_in_adviser
 from tests.conftest import Clock
-from tests.factories import make_firm
+from tests.factories import as_owner, make_firm
 
 
 def sign_up_with(client: TestClient, invite_code: str, email: str) -> int:
@@ -88,5 +88,6 @@ def test_regenerating_does_not_touch_other_firms(
 
     client.post("/firm/invite/regenerate")
 
-    db.refresh(other_firm)
-    assert other_firm.invite_code == other_code
+    with as_owner(db):
+        db.refresh(other_firm)
+        assert other_firm.invite_code == other_code

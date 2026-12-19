@@ -1,6 +1,12 @@
 """Business rules for firms and advisers.
 
 Other modules must use the functions here, never the identity models directly.
+
+Row-level security: every query here runs as a specific adviser in a specific
+firm (app.core.firm_context). The few lookups that must happen BEFORE we know
+who that is (sign-up by invite code, login by email, the session check by
+token) go through the database's "front door" functions, which return only
+IDs; we then set the context and carry on under RLS.
 """
 
 import hashlib
@@ -11,12 +17,13 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Literal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import encryption, totp
 from app.core.errors import BadRequest, Conflict, InvalidInput
+from app.core.firm_context import set_context
 from app.core.passwords import password_problem
 from app.core.security import check_password, hash_password
 from app.modules.identity.models import Adviser, AdviserSession, Firm, RecoveryCode
@@ -66,13 +73,22 @@ def sign_up_new_firm(
 ) -> Adviser:
     """Create a firm and its first adviser."""
     _check_password(password)
-    firm = Firm(name=firm_name.strip(), invite_code=generate_invite_code())
+    # Choose the IDs first, so we can act as the new adviser in the new firm
+    # before inserting: RLS only lets us create rows for "ourselves".
+    firm_id, adviser_id = uuid.uuid4(), uuid.uuid4()
+    set_context(db, firm_id=firm_id, adviser_id=adviser_id)
+    firm = Firm(id=firm_id, name=firm_name.strip(), invite_code=generate_invite_code())
     db.add(firm)
     db.flush()
     # If the email is taken this raises, and the whole request (firm included)
     # is rolled back by the per-request transaction.
     return _create_adviser(
-        db, firm=firm, email=email, full_name=full_name, password=password
+        db,
+        adviser_id=adviser_id,
+        firm=firm,
+        email=email,
+        full_name=full_name,
+        password=password,
     )
 
 
@@ -81,13 +97,22 @@ def sign_up_with_invite(
 ) -> Adviser:
     """Create an adviser in the firm that owns this invite code."""
     _check_password(password)
-    firm = db.scalar(
-        select(Firm).where(Firm.invite_code == normalise_invite_code(invite_code))
+    # Front door: we don't know the firm yet, so RLS would hide it.
+    firm_id = db.scalar(
+        text("SELECT auth_find_firm_by_invite_code(:code)"),
+        {"code": normalise_invite_code(invite_code)},
     )
-    if firm is None:
+    if firm_id is None:
         raise BadRequest("Invite code not recognised.")
+    adviser_id = uuid.uuid4()
+    set_context(db, firm_id=firm_id, adviser_id=adviser_id)
     return _create_adviser(
-        db, firm=firm, email=email, full_name=full_name, password=password
+        db,
+        adviser_id=adviser_id,
+        firm=_firm(db, firm_id),
+        email=email,
+        full_name=full_name,
+        password=password,
     )
 
 
@@ -97,9 +122,16 @@ def _check_password(password: str) -> None:
 
 
 def _create_adviser(
-    db: Session, *, firm: Firm, email: str, full_name: str, password: str
+    db: Session,
+    *,
+    adviser_id: uuid.UUID,
+    firm: Firm,
+    email: str,
+    full_name: str,
+    password: str,
 ) -> Adviser:
     adviser = Adviser(
+        id=adviser_id,
         firm=firm,
         email=normalise_email(email),
         full_name=full_name.strip(),
@@ -168,7 +200,7 @@ def log_in(
     Failures are returned, not raised: raising would roll back the request's
     transaction and lose the failed-attempt count we need to save.
     """
-    adviser = db.scalar(select(Adviser).where(Adviser.email == normalise_email(email)))
+    adviser = _find_adviser_by_email(db, email)
 
     if adviser is None:
         # Spend the same time as a real check, so response times don't reveal
@@ -215,7 +247,13 @@ def log_in(
 
 
 def get_session(db: Session, *, token: str, now: datetime) -> SessionContext | None:
-    """The session for a cookie token, or None if it isn't valid any more."""
+    """The session for a cookie token, or None if it isn't valid any more.
+
+    Also sets the request's firm context to that adviser, so everything after
+    this in the request runs under row-level security as them.
+    """
+    if not _act_as_session_owner(db, token):
+        return None
     row = db.execute(
         select(AdviserSession, Adviser.is_active)
         .join(Adviser, Adviser.id == AdviserSession.adviser_id)
@@ -247,6 +285,8 @@ def get_session(db: Session, *, token: str, now: datetime) -> SessionContext | N
 
 def log_out(db: Session, *, token: str, now: datetime) -> None:
     """End the session for this token. Does nothing if there isn't one."""
+    if not _act_as_session_owner(db, token):
+        return
     session = db.scalar(
         select(AdviserSession).where(AdviserSession.token_hash == _hash_token(token))
     )
@@ -259,6 +299,30 @@ def get_adviser(db: Session, adviser_id: uuid.UUID) -> Adviser:
     adviser = db.get(Adviser, adviser_id)
     assert adviser is not None  # only called with ids from a valid session
     return adviser
+
+
+def _find_adviser_by_email(db: Session, email: str) -> Adviser | None:
+    """Front door: find an adviser by email in any firm, then act as them."""
+    row = db.execute(
+        text("SELECT adviser_id, firm_id FROM auth_find_adviser_by_email(:email)"),
+        {"email": normalise_email(email)},
+    ).one_or_none()
+    if row is None:
+        return None
+    set_context(db, firm_id=row.firm_id, adviser_id=row.adviser_id)
+    return db.get(Adviser, row.adviser_id)
+
+
+def _act_as_session_owner(db: Session, token: str) -> bool:
+    """Front door: act as whoever owns this token's session, if anyone."""
+    row = db.execute(
+        text("SELECT adviser_id, firm_id FROM auth_find_session(:token_hash)"),
+        {"token_hash": _hash_token(token)},
+    ).one_or_none()
+    if row is None:
+        return False
+    set_context(db, firm_id=row.firm_id, adviser_id=row.adviser_id)
+    return True
 
 
 def _hash_token(token: str) -> str:
@@ -384,7 +448,7 @@ def reset_two_factor(db: Session, *, email: str, now: datetime) -> Adviser | Non
     Clears 2FA and recovery codes and logs out every session; the adviser sets
     2FA up again at their next login. Returns None if no adviser has that email.
     """
-    adviser = db.scalar(select(Adviser).where(Adviser.email == normalise_email(email)))
+    adviser = _find_adviser_by_email(db, email)
     if adviser is None:
         return None
     adviser.totp_secret = None

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.security import check_password
 from app.modules.identity.models import Adviser, Firm
 from app.modules.identity.service import INVITE_CODE_ALPHABET
-from tests.factories import make_adviser, make_firm
+from tests.factories import as_owner, make_adviser, make_firm
 
 PASSWORD = "blue-kettle-river-42"
 
@@ -36,7 +36,9 @@ def invite_body(invite_code: str, **overrides: Any) -> dict[str, Any]:
 
 
 def count(db: Session, model: type[Firm] | type[Adviser]) -> int:
-    return db.scalar(select(func.count()).select_from(model)) or 0
+    """How many rows in the WHOLE table, ignoring row-level security."""
+    with as_owner(db):
+        return db.scalar(select(func.count()).select_from(model)) or 0
 
 
 # --- Creating a new firm ---
@@ -156,7 +158,8 @@ def test_failed_sign_up_leaves_no_half_created_firm(
     client.post("/auth/signup", json=new_firm_body(firm_name="Should Not Exist"))
 
     assert count(db, Firm) == firms_before
-    assert db.scalar(select(Firm).where(Firm.name == "Should Not Exist")) is None
+    with as_owner(db):
+        assert db.scalar(select(Firm).where(Firm.name == "Should Not Exist")) is None
 
 
 # --- Password rules ---

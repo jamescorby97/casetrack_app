@@ -16,7 +16,7 @@ from app.core.security import check_password, hash_password
 from app.modules.identity.dependencies import SESSION_COOKIE
 from app.modules.identity.models import Adviser, AdviserSession
 from tests.conftest import Clock, use_session_token
-from tests.factories import make_adviser, make_firm
+from tests.factories import as_owner, make_adviser, make_firm
 
 PASSWORD = "blue-kettle-river-42"
 FAILED = {"detail": "Email or password is incorrect."}
@@ -35,12 +35,14 @@ def log_in(
 
 
 def sessions_for(db: Session, adviser: Adviser) -> list[AdviserSession]:
+    """All the adviser's sessions, checked as the owner so none can hide."""
     db.expire_all()  # see what the requests wrote, not cached objects
-    return list(
-        db.scalars(
-            select(AdviserSession).where(AdviserSession.adviser_id == adviser.id)
+    with as_owner(db):
+        return list(
+            db.scalars(
+                select(AdviserSession).where(AdviserSession.adviser_id == adviser.id)
+            )
         )
-    )
 
 
 def complete_two_factor(db: Session, adviser: Adviser, clock: Clock) -> None:
