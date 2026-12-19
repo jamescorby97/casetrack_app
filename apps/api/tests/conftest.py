@@ -44,11 +44,20 @@ def alembic_config(connection: Connection) -> Config:
     return config
 
 
+APP_ROLE = "casetrack_app"
+
+
 def _test_database_url() -> str:
-    """TEST_DATABASE_URL if set, otherwise DATABASE_URL pointed at casetrack_test."""
+    """The OWNER's connection to the test database, used to build it.
+
+    TEST_DATABASE_URL if set, otherwise MIGRATION_DATABASE_URL pointed at
+    casetrack_test. Tests themselves then switch to the app role.
+    """
     if explicit_url := os.environ.get("TEST_DATABASE_URL"):
         return explicit_url
-    test_url = make_url(get_settings().database_url).set(database=TEST_DB_NAME)
+    settings = get_settings()
+    owner_url = settings.migration_database_url or settings.database_url
+    test_url = make_url(owner_url).set(database=TEST_DB_NAME)
     return test_url.render_as_string(hide_password=False)
 
 
@@ -90,7 +99,22 @@ def engine() -> Iterator[Engine]:
 
 @pytest.fixture
 def connection(engine: Engine) -> Iterator[Connection]:
-    """A connection with an open transaction, rolled back after the test."""
+    """A connection with an open transaction, rolled back after the test.
+
+    Everything in the test runs as the app role (casetrack_app), exactly like
+    the real app: no superuser powers, and row-level security applies.
+    """
+    with engine.connect() as conn:
+        transaction = conn.begin()
+        conn.execute(text(f"SET LOCAL ROLE {APP_ROLE}"))
+        yield conn
+        transaction.rollback()
+
+
+@pytest.fixture
+def owner_connection(engine: Engine) -> Iterator[Connection]:
+    """Like `connection`, but as the owner. Only for tests of migrations and
+    database setup; never for testing app behaviour."""
     with engine.connect() as conn:
         transaction = conn.begin()
         yield conn

@@ -10,7 +10,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.core.database import DbSession
@@ -48,8 +48,12 @@ def create_item_then_fail(item_id: int, db: DbSession) -> None:
 def items_client(
     connection: Connection, session_factory: sessionmaker[Session]
 ) -> Iterator[TestClient]:
-    # Created inside the test transaction, so it disappears on rollback.
+    # Created inside the test transaction, so it disappears on rollback. The
+    # app role can't create tables, so briefly switch back to the owner.
+    connection.execute(text("RESET ROLE"))
     _TestBase.metadata.create_all(connection)
+    connection.execute(text("GRANT ALL ON test_items TO casetrack_app"))
+    connection.execute(text("SET LOCAL ROLE casetrack_app"))
     yield make_client(app, session_factory)
     app.dependency_overrides.clear()
 
@@ -85,3 +89,11 @@ def test_failed_commit_returns_error_not_success(
 
     assert response.status_code == 500
     assert _item_ids(db) == [1]
+
+
+def test_app_engine_hides_query_values_in_errors() -> None:
+    # Logs may contain IDs only. Without this, a failing query's error message
+    # would include values such as client names or password hashes.
+    from app.core.database import get_engine
+
+    assert get_engine().hide_parameters is True

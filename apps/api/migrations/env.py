@@ -1,7 +1,7 @@
 """Alembic environment: how migrations connect to the database.
 
-The database URL comes from app.core.config.Settings (DATABASE_URL), never from
-alembic.ini. Tests pass in their own connection through
+The database URL comes from app.core.config.Settings (MIGRATION_DATABASE_URL,
+the owner), never from alembic.ini. Tests pass in their own connection through
 `config.attributes["connection"]` so migrations run against the test database.
 """
 
@@ -11,7 +11,7 @@ from alembic import context
 from sqlalchemy import Connection, create_engine, pool
 
 import app.models  # noqa: F401  (registers every model on Base.metadata)
-from app.core.config import get_settings
+from app.core.config import get_settings, migration_url
 from app.core.database import Base
 
 config = context.config
@@ -38,7 +38,7 @@ def _run(connection: Connection) -> None:
 def run_migrations_offline() -> None:
     """Print the SQL instead of running it (`alembic upgrade head --sql`)."""
     context.configure(
-        url=get_settings().database_url,
+        url=migration_url(get_settings()),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -54,7 +54,7 @@ def run_migrations_online() -> None:
         _run(connection)
         return
 
-    engine = create_engine(get_settings().database_url, poolclass=pool.NullPool)
+    engine = create_engine(migration_url(get_settings()), poolclass=pool.NullPool)
     with engine.connect() as connection:
         _run(connection)
 

@@ -27,7 +27,13 @@ class Base(DeclarativeBase):
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+    return create_engine(
+        get_settings().database_url,
+        pool_pre_ping=True,
+        # Errors would otherwise include query values (client names, figures,
+        # password hashes) in logs. Logs may contain IDs only.
+        hide_parameters=True,
+    )
 
 
 @lru_cache

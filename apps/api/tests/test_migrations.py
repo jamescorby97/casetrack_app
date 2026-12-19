@@ -27,11 +27,11 @@ def test_there_is_only_one_migration_head() -> None:
     assert len(script.get_heads()) <= 1
 
 
-def test_models_match_migrations(connection: Connection) -> None:
+def test_models_match_migrations(owner_connection: Connection) -> None:
     # The test database was built from the migrations. If a model was changed
     # without a matching migration, this lists the differences.
     differences = compare_metadata(
-        MigrationContext.configure(connection), Base.metadata
+        MigrationContext.configure(owner_connection), Base.metadata
     )
 
     assert differences == [], (
@@ -40,9 +40,9 @@ def test_models_match_migrations(connection: Connection) -> None:
     )
 
 
-def test_migrations_downgrade_and_upgrade_again(connection: Connection) -> None:
+def test_migrations_downgrade_and_upgrade_again(owner_connection: Connection) -> None:
     # Proves every migration can be rolled back, which a bad release may need.
-    config = alembic_config(connection)
+    config = alembic_config(owner_connection)
 
     command.downgrade(config, "base")
     command.upgrade(config, "head")

@@ -16,7 +16,12 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
+    # The app's connection: as `casetrack_app`, which can't bypass row-level
+    # security. Never the owner/superuser.
     database_url: str
+    # The owner's connection (`casetrack`), used ONLY by Alembic to run
+    # migrations. The running app never uses it.
+    migration_database_url: str | None = None
     # Send the session cookie over HTTPS only. Keep true everywhere except local
     # development over plain http (set COOKIE_SECURE=false in your .env).
     cookie_secure: bool = True
@@ -36,6 +41,15 @@ class Settings(BaseSettings):
                 "TOTP_ENCRYPTION_KEY is not a valid key (see config.py)"
             ) from None
         return value
+
+
+def migration_url(settings: Settings) -> str:
+    if settings.migration_database_url is None:
+        raise RuntimeError(
+            "MIGRATION_DATABASE_URL is not set. Migrations must run as the owner "
+            "(casetrack), not the app user. See .env.example."
+        )
+    return settings.migration_database_url
 
 
 @lru_cache
