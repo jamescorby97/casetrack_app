@@ -9,10 +9,11 @@ import secrets
 from sqlalchemy.orm import Session
 
 from app.modules.identity.models import Adviser, Firm
+from app.modules.identity.service import generate_invite_code
 
 
 def make_firm(db: Session, *, name: str = "Example Mortgages Ltd") -> Firm:
-    firm = Firm(name=name, invite_code=secrets.token_hex(6))
+    firm = Firm(name=name, invite_code=generate_invite_code())
     db.add(firm)
     db.flush()
     return firm

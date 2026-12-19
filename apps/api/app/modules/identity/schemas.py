@@ -1,0 +1,53 @@
+"""Request and response shapes for the identity module's endpoints."""
+
+import uuid
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+
+from app.modules.identity.models import Adviser
+
+
+class SignupRequest(BaseModel):
+    """Create a new firm (send firm_name) or join one (send invite_code)."""
+
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        # Validation errors must never echo the request back: it holds the password.
+        hide_input_in_errors=True,
+    )
+
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=200)
+    # Length and strength rules are checked in the service (app/core/passwords.py).
+    # Not stripped: spaces at either end are part of the password.
+    password: str = Field(json_schema_extra={"format": "password"})
+    firm_name: str | None = Field(default=None, min_length=1, max_length=200)
+    invite_code: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def exactly_one_of_firm_name_or_invite_code(self) -> Self:
+        if (self.firm_name is None) == (self.invite_code is None):
+            raise ValueError(
+                "Send either firm_name (to create a new firm) "
+                "or invite_code (to join one), not both."
+            )
+        return self
+
+
+class SignupResponse(BaseModel):
+    adviser_id: uuid.UUID
+    email: str
+    full_name: str
+    firm_id: uuid.UUID
+    firm_name: str
+
+    @classmethod
+    def from_adviser(cls, adviser: Adviser) -> Self:
+        return cls(
+            adviser_id=adviser.id,
+            email=adviser.email,
+            full_name=adviser.full_name,
+            firm_id=adviser.firm.id,
+            firm_name=adviser.firm.name,
+        )

@@ -1,6 +1,11 @@
 from fastapi import FastAPI
 
+from app.core.errors import add_error_handlers
+from app.modules.identity.routes import router as identity_router
+
 app = FastAPI(title="Casetrack API")
+add_error_handlers(app)
+app.include_router(identity_router)
 
 
 @app.get("/health")
