@@ -13,6 +13,7 @@ from app.modules.identity.dependencies import (
     PasswordLogin,
 )
 from app.modules.identity.schemas import (
+    InviteCodeResponse,
     LoginRequest,
     LoginResponse,
     MeResponse,
@@ -25,6 +26,7 @@ from app.modules.identity.schemas import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+firm_router = APIRouter(prefix="/firm", tags=["firm"])
 
 
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
@@ -143,6 +145,25 @@ def two_factor_recover(
     assert outcome.remaining_recovery_codes is not None
     return RecoveryCodeUsedResponse(
         remaining_recovery_codes=outcome.remaining_recovery_codes
+    )
+
+
+# --- Firm invite ---
+# Always the firm from the session: there's no firm id in the request that
+# someone could change to reach another firm.
+
+
+@firm_router.get("/invite")
+def get_invite(user: CurrentAdviser, db: DbSession) -> InviteCodeResponse:
+    return InviteCodeResponse(
+        invite_code=service.get_invite_code(db, firm_id=user.firm_id)
+    )
+
+
+@firm_router.post("/invite/regenerate")
+def regenerate_invite(user: CurrentAdviser, db: DbSession) -> InviteCodeResponse:
+    return InviteCodeResponse(
+        invite_code=service.regenerate_invite_code(db, firm_id=user.firm_id)
     )
 
 

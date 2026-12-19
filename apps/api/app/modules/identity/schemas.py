@@ -105,3 +105,8 @@ class RecoveryCodesResponse(BaseModel):
 
 class RecoveryCodeUsedResponse(BaseModel):
     remaining_recovery_codes: int
+
+
+class InviteCodeResponse(BaseModel):
+    # Shared with new advisers so they can join this firm when signing up.
+    invite_code: str

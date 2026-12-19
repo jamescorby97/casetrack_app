@@ -42,6 +42,25 @@ def normalise_email(email: str) -> str:
     return email.strip().lower()
 
 
+def get_invite_code(db: Session, *, firm_id: uuid.UUID) -> str:
+    """The code new advisers use to join this firm."""
+    return _firm(db, firm_id).invite_code
+
+
+def regenerate_invite_code(db: Session, *, firm_id: uuid.UUID) -> str:
+    """Replace the firm's invite code. The old one stops working at once."""
+    firm = _firm(db, firm_id)
+    firm.invite_code = generate_invite_code()
+    db.flush()
+    return firm.invite_code
+
+
+def _firm(db: Session, firm_id: uuid.UUID) -> Firm:
+    firm = db.get(Firm, firm_id)
+    assert firm is not None  # only called with the firm from a valid session
+    return firm
+
+
 def sign_up_new_firm(
     db: Session, *, firm_name: str, email: str, full_name: str, password: str
 ) -> Adviser:
