@@ -38,3 +38,22 @@ def test_missing_database_url_fails_without_revealing_values(tmp_path: Path) -> 
 
     assert "database_url" in str(error.value)
     assert "super-secret-value" not in str(error.value)
+
+
+def test_invalid_encryption_key_fails_without_revealing_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost/db")
+    monkeypatch.setenv("TOTP_ENCRYPTION_KEY", "not-a-valid-key-value")
+
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert "TOTP_ENCRYPTION_KEY is not a valid key" in str(error.value)
+    assert "not-a-valid-key-value" not in str(error.value)
+
+
+def test_encryption_key_is_hidden_when_printed() -> None:
+    settings = Settings(_env_file=None, database_url="x")  # type: ignore[call-arg]
+
+    assert settings.totp_encryption_key.get_secret_value() not in repr(settings)

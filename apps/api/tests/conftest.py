@@ -7,6 +7,13 @@ clean-up. The app's own commits become savepoints inside that transaction.
 """
 
 import os
+
+# A fixed key used only by tests, set before any app code reads settings.
+# (Your real key lives in .env and is never committed.)
+os.environ.setdefault(
+    "TOTP_ENCRYPTION_KEY", "dGVzdC1vbmx5LWtleS1ub3QtZm9yLXJlYWwtdXNlLTA="
+)
+
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -139,3 +146,10 @@ def clock(client: TestClient) -> Clock:
     test_clock = Clock(datetime(2027, 1, 4, 9, 0, tzinfo=UTC))
     main_app.dependency_overrides[utcnow] = lambda: test_clock.now
     return test_clock
+
+
+def use_session_token(client: TestClient, token: str) -> None:
+    """Make the client send exactly this session token, like a browser with
+    only that cookie. (cookies.set alone would add a second cookie.)"""
+    client.cookies.clear()
+    client.cookies.set("casetrack_session", token)

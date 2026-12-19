@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.security import check_password, hash_password
 from app.modules.identity.dependencies import SESSION_COOKIE
 from app.modules.identity.models import Adviser, AdviserSession
-from tests.conftest import Clock
+from tests.conftest import Clock, use_session_token
 from tests.factories import make_adviser, make_firm
 
 PASSWORD = "blue-kettle-river-42"
@@ -314,7 +314,7 @@ def test_me_without_a_cookie_is_401(client: TestClient, clock: Clock) -> None:
 
 
 def test_made_up_token_is_401(client: TestClient, clock: Clock) -> None:
-    client.cookies.set(SESSION_COOKIE, "made-up-token")
+    use_session_token(client, "made-up-token")
 
     assert client.get("/auth/me").status_code == 401
 
@@ -393,7 +393,7 @@ def test_logout_ends_the_session(client: TestClient, db: Session, clock: Clock) 
     [session] = sessions_for(db, adviser)
     assert session.ended_at == clock.now
     # The old token no longer works, even if someone kept a copy.
-    client.cookies.set(SESSION_COOKIE, token)
+    use_session_token(client, token)
     assert client.get("/auth/me").status_code == 401
 
 
@@ -425,7 +425,7 @@ def test_logging_out_one_browser_keeps_others_logged_in(
 
     client.post("/auth/logout")  # logs out the desktop
 
-    client.cookies.set(SESSION_COOKIE, laptop_token)
+    use_session_token(client, laptop_token)
     assert client.get("/auth/me").status_code == 200
-    client.cookies.set(SESSION_COOKIE, desktop_token)
+    use_session_token(client, desktop_token)
     assert client.get("/auth/me").status_code == 401

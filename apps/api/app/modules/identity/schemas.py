@@ -83,3 +83,25 @@ class MeResponse(BaseModel):
             firm_id=adviser.firm.id,
             firm_name=adviser.firm.name,
         )
+
+
+class TwoFactorSetupResponse(BaseModel):
+    # Shown as a QR code by the frontend for the authenticator app to scan.
+    setup_uri: str
+    # The same secret as text, for typing in by hand if scanning fails.
+    secret: str
+
+
+class TwoFactorCodeRequest(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    code: str = Field(min_length=1, max_length=32)
+
+
+class RecoveryCodesResponse(BaseModel):
+    # Shown once. Each works once, if the adviser loses their phone.
+    recovery_codes: list[str]
+
+
+class RecoveryCodeUsedResponse(BaseModel):
+    remaining_recovery_codes: int

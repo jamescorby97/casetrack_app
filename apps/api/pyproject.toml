@@ -9,10 +9,12 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "cryptography>=51.0.1",
     "fastapi[standard]>=0.165.2",
     "psycopg[binary]>=3.3.9",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.4",
+    "pyotp>=2.12.5",
     "sqlalchemy>=2.1.10",
 ]
 
@@ -29,3 +31,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 # Show a summary of skipped/failed tests at the end.
 addopts = "-ra"
+
+[tool.ruff.lint.per-file-ignores]
+# conftest.py sets a test-only environment variable before importing the app.
+"tests/conftest.py" = ["E402"]

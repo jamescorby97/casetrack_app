@@ -11,14 +11,15 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core import encryption, totp
 from app.core.errors import BadRequest, Conflict, InvalidInput
 from app.core.passwords import password_problem
 from app.core.security import check_password, hash_password
-from app.modules.identity.models import Adviser, AdviserSession, Firm
+from app.modules.identity.models import Adviser, AdviserSession, Firm, RecoveryCode
 
 # Capitals and digits without look-alikes (no 0/O, 1/I/L), so codes are easy
 # to read out and type. 31 characters ** 12 is about 10^18 possible codes.
@@ -248,3 +249,205 @@ def _hash_token(token: str) -> str:
 @lru_cache
 def _dummy_password_hash() -> str:
     return hash_password(secrets.token_urlsafe(16))
+
+
+# --- Two-factor authentication ---
+
+MAX_FAILED_TWO_FACTOR = 5
+RECOVERY_CODE_COUNT = 10
+RECOVERY_CODE_LENGTH = 16
+
+WRONG_CODE_MESSAGE = "That code isn't right. Please try again."
+TOO_MANY_CODES_MESSAGE = "Too many incorrect codes. Please log in again."
+
+
+@dataclass(frozen=True)
+class TwoFactorSetup:
+    setup_uri: str  # the frontend shows this as a QR code
+    secret: str  # for typing into the app by hand if scanning doesn't work
+
+
+@dataclass(frozen=True)
+class TwoFactorPassed:
+    new_token: str  # the session's new cookie token
+    recovery_codes: list[str] | None = None  # only when 2FA is first confirmed
+    remaining_recovery_codes: int | None = None  # only after using one
+
+
+@dataclass(frozen=True)
+class TwoFactorFailed:
+    message: str
+    session_ended: bool
+
+
+def start_two_factor_setup(db: Session, *, session_id: uuid.UUID) -> TwoFactorSetup:
+    """Give the adviser a new secret to add to their authenticator app.
+
+    Calling it again replaces the secret, until 2FA has been confirmed.
+    """
+    adviser = _session(db, session_id).adviser
+    if adviser.totp_enabled:
+        raise Conflict("Two-factor authentication is already set up.")
+    secret = totp.generate_secret()
+    adviser.totp_secret = encryption.encrypt(secret)
+    adviser.totp_last_used_step = None
+    db.flush()
+    return TwoFactorSetup(
+        setup_uri=totp.setup_uri(secret, adviser.email), secret=secret
+    )
+
+
+def confirm_two_factor_setup(
+    db: Session, *, session_id: uuid.UUID, code: str, now: datetime
+) -> TwoFactorPassed | TwoFactorFailed:
+    """Check the first code from the app; if right, switch 2FA on."""
+    session = _session(db, session_id)
+    adviser = session.adviser
+    if adviser.totp_enabled:
+        raise Conflict("Two-factor authentication is already set up.")
+    if adviser.totp_secret is None:
+        raise BadRequest("Start two-factor setup first.")
+
+    if not _code_is_valid(adviser, code, now):
+        return _record_failed_code(db, session, now)
+
+    adviser.totp_enabled = True
+    recovery_codes = _replace_recovery_codes(db, adviser, now)
+    new_token = _complete_two_factor(db, session, now)
+    return TwoFactorPassed(new_token=new_token, recovery_codes=recovery_codes)
+
+
+def verify_two_factor(
+    db: Session, *, session_id: uuid.UUID, code: str, now: datetime
+) -> TwoFactorPassed | TwoFactorFailed:
+    """Check the code from the app at login."""
+    session = _session(db, session_id)
+    if not session.adviser.totp_enabled:
+        raise BadRequest("Set up two-factor authentication first.")
+    if not _code_is_valid(session.adviser, code, now):
+        return _record_failed_code(db, session, now)
+    return TwoFactorPassed(new_token=_complete_two_factor(db, session, now))
+
+
+def use_recovery_code(
+    db: Session, *, session_id: uuid.UUID, code: str, now: datetime
+) -> TwoFactorPassed | TwoFactorFailed:
+    """Log in with a one-time recovery code instead of the app."""
+    session = _session(db, session_id)
+    if not session.adviser.totp_enabled:
+        raise BadRequest("Set up two-factor authentication first.")
+    recovery_code = db.scalar(
+        select(RecoveryCode).where(
+            RecoveryCode.adviser_id == session.adviser_id,
+            RecoveryCode.code_hash == _hash_token(normalise_recovery_code(code)),
+            RecoveryCode.used_at.is_(None),
+        )
+    )
+    if recovery_code is None:
+        return _record_failed_code(db, session, now)
+
+    recovery_code.used_at = now
+    new_token = _complete_two_factor(db, session, now)
+    remaining = len(
+        db.scalars(
+            select(RecoveryCode.id).where(
+                RecoveryCode.adviser_id == session.adviser_id,
+                RecoveryCode.used_at.is_(None),
+            )
+        ).all()
+    )
+    return TwoFactorPassed(new_token=new_token, remaining_recovery_codes=remaining)
+
+
+def reset_two_factor(db: Session, *, email: str, now: datetime) -> Adviser | None:
+    """Admin action for a lost phone (after checking who they are).
+
+    Clears 2FA and recovery codes and logs out every session; the adviser sets
+    2FA up again at their next login. Returns None if no adviser has that email.
+    """
+    adviser = db.scalar(select(Adviser).where(Adviser.email == normalise_email(email)))
+    if adviser is None:
+        return None
+    adviser.totp_secret = None
+    adviser.totp_enabled = False
+    adviser.totp_last_used_step = None
+    db.execute(delete(RecoveryCode).where(RecoveryCode.adviser_id == adviser.id))
+    for session in db.scalars(
+        select(AdviserSession).where(
+            AdviserSession.adviser_id == adviser.id, AdviserSession.ended_at.is_(None)
+        )
+    ):
+        session.ended_at = now
+    db.flush()
+    return adviser
+
+
+def generate_recovery_code() -> str:
+    """16 easy-to-read characters, shown in groups of 4: ABCD-EFGH-JKMN-PQRS."""
+    raw = "".join(
+        secrets.choice(INVITE_CODE_ALPHABET) for _ in range(RECOVERY_CODE_LENGTH)
+    )
+    return "-".join(raw[i : i + 4] for i in range(0, RECOVERY_CODE_LENGTH, 4))
+
+
+def normalise_recovery_code(code: str) -> str:
+    """Ignore case, spaces and dashes, as for invite codes."""
+    return code.replace(" ", "").replace("-", "").upper()
+
+
+def _session(db: Session, session_id: uuid.UUID) -> AdviserSession:
+    session = db.get(AdviserSession, session_id)
+    assert session is not None  # only called with ids from a valid session
+    return session
+
+
+def _code_is_valid(adviser: Adviser, code: str, now: datetime) -> bool:
+    assert adviser.totp_secret is not None
+    step = totp.match_code(
+        encryption.decrypt(adviser.totp_secret),
+        code,
+        now,
+        last_used_step=adviser.totp_last_used_step,
+    )
+    if step is None:
+        return False
+    adviser.totp_last_used_step = step
+    return True
+
+
+def _record_failed_code(
+    db: Session, session: AdviserSession, now: datetime
+) -> TwoFactorFailed:
+    session.failed_two_factor_count += 1
+    if session.failed_two_factor_count >= MAX_FAILED_TWO_FACTOR:
+        session.ended_at = now
+        db.flush()
+        return TwoFactorFailed(TOO_MANY_CODES_MESSAGE, session_ended=True)
+    db.flush()
+    return TwoFactorFailed(WRONG_CODE_MESSAGE, session_ended=False)
+
+
+def _complete_two_factor(db: Session, session: AdviserSession, now: datetime) -> str:
+    """Mark the session fully logged in and give it a new token."""
+    new_token = secrets.token_urlsafe(32)
+    session.token_hash = _hash_token(new_token)
+    session.two_factor_completed_at = now
+    session.failed_two_factor_count = 0
+    db.flush()
+    return new_token
+
+
+def _replace_recovery_codes(db: Session, adviser: Adviser, now: datetime) -> list[str]:
+    db.execute(delete(RecoveryCode).where(RecoveryCode.adviser_id == adviser.id))
+    codes = [generate_recovery_code() for _ in range(RECOVERY_CODE_COUNT)]
+    db.add_all(
+        RecoveryCode(
+            adviser_id=adviser.id,
+            firm_id=adviser.firm_id,
+            code_hash=_hash_token(normalise_recovery_code(code)),
+            created_at=now,
+        )
+        for code in codes
+    )
+    db.flush()
+    return codes

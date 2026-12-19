@@ -3,7 +3,15 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -45,8 +53,11 @@ class Adviser(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
 
     # Two-factor authentication with an authenticator app (TOTP). The secret
-    # is set when the adviser starts setting up 2FA; enabled once confirmed.
-    totp_secret: Mapped[str | None] = mapped_column(String(64))
+    # is set when the adviser starts setting up 2FA and enabled once they
+    # confirm a code. Stored ENCRYPTED (app.core.encryption), never in plain text.
+    totp_secret: Mapped[str | None] = mapped_column(String(255))
+    # Time step of the last accepted code, so the same code can't be used twice.
+    totp_last_used_step: Mapped[int | None] = mapped_column(BigInteger)
     totp_enabled: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")
     )
@@ -92,7 +103,31 @@ class AdviserSession(Base):
     two_factor_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
-    # Set on logout.
+    # Wrong 2FA or recovery codes in this session; 5 ends the session.
+    failed_two_factor_count: Mapped[int] = mapped_column(
+        default=0, server_default=text("0")
+    )
+    # Set on logout, or after too many wrong 2FA codes.
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     adviser: Mapped[Adviser] = relationship()
+
+
+class RecoveryCode(Base):
+    """A one-time code to log in without the authenticator app (lost phone)."""
+
+    __tablename__ = "recovery_codes"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    adviser_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("advisers.id", ondelete="CASCADE"), index=True
+    )
+    firm_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("firms.id", ondelete="RESTRICT"), index=True
+    )
+    # SHA-256 of the code. Codes are long and random (16 characters, about 80
+    # bits), so a fast hash is safe, and we can look a code up by its hash.
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Set when used; each code works once.
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
