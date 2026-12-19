@@ -58,5 +58,41 @@ class Adviser(Base):
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # Wrong passwords in a row. Reset on a successful login or when a pause starts.
+    failed_login_count: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # Set after too many wrong passwords: no logins accepted until this time.
+    login_paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # Lets code use `adviser.firm`. Python-side only: no database change.
     firm: Mapped[Firm] = relationship()
+
+
+class AdviserSession(Base):
+    """A logged-in browser. The cookie holds a random token; we store its hash."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # SHA-256 of the cookie token (64 hex characters). A copy of the database
+    # can't be used to log in, because the tokens themselves aren't in it.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    adviser_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("advisers.id", ondelete="CASCADE"), index=True
+    )
+    firm_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("firms.id", ondelete="RESTRICT"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Updated as the adviser uses the app; 30 minutes without use ends it.
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Hard limit: 12 hours after login, however active.
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Set once the 2FA code is accepted. Until then the session can only be
+    # used to finish 2FA, not to see any data.
+    two_factor_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    # Set on logout.
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    adviser: Mapped[Adviser] = relationship()

@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     )
 
     database_url: str
+    # Send the session cookie over HTTPS only. Keep true everywhere except local
+    # development over plain http (set COOKIE_SECURE=false in your .env).
+    cookie_secure: bool = True
 
 
 @lru_cache

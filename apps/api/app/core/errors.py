@@ -27,6 +27,12 @@ class BadRequest(AppError):
     status_code = 400
 
 
+class Unauthorized(AppError):
+    """Not logged in, or the session has ended."""
+
+    status_code = 401
+
+
 class NotFound(AppError):
     status_code = 404
 
@@ -37,6 +43,10 @@ class Conflict(AppError):
 
 class InvalidInput(AppError):
     status_code = 422
+
+
+class TooManyRequests(AppError):
+    status_code = 429
 
 
 async def _handle_app_error(request: Request, exc: Exception) -> JSONResponse:

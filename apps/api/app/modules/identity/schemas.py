@@ -1,7 +1,7 @@
 """Request and response shapes for the identity module's endpoints."""
 
 import uuid
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
@@ -36,6 +36,38 @@ class SignupRequest(BaseModel):
 
 
 class SignupResponse(BaseModel):
+    adviser_id: uuid.UUID
+    email: str
+    full_name: str
+    firm_id: uuid.UUID
+    firm_name: str
+
+    @classmethod
+    def from_adviser(cls, adviser: Adviser) -> Self:
+        return cls(
+            adviser_id=adviser.id,
+            email=adviser.email,
+            full_name=adviser.full_name,
+            firm_id=adviser.firm.id,
+            firm_name=adviser.firm.name,
+        )
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    email: EmailStr
+    password: str = Field(json_schema_extra={"format": "password"})
+
+
+class LoginResponse(BaseModel):
+    adviser_id: uuid.UUID
+    full_name: str
+    # What the adviser must do next: set up 2FA, or enter a code.
+    two_factor: Literal["setup_required", "code_required"]
+
+
+class MeResponse(BaseModel):
     adviser_id: uuid.UUID
     email: str
     full_name: str

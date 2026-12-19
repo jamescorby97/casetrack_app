@@ -8,6 +8,7 @@ clean-up. The app's own commits become savepoints inside that transaction.
 
 import os
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.clock import utcnow
 from app.core.config import get_settings
 from app.core.database import get_session_factory
 from app.main import app as main_app
@@ -106,9 +108,12 @@ def db(session_factory: sessionmaker[Session]) -> Iterator[Session]:
 
 
 def make_client(app: FastAPI, session_factory: sessionmaker[Session]) -> TestClient:
-    """A TestClient whose requests use the test transaction."""
+    """A TestClient whose requests use the test transaction.
+
+    Uses https so the Secure session cookie is sent back, as in a real browser.
+    """
     app.dependency_overrides[get_session_factory] = lambda: session_factory
-    return TestClient(app)
+    return TestClient(app, base_url="https://testserver")
 
 
 @pytest.fixture
@@ -116,3 +121,21 @@ def client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     """The real app, talking to the test database."""
     yield make_client(main_app, session_factory)
     main_app.dependency_overrides.clear()
+
+
+class Clock:
+    """A clock the test controls. `clock.now` is what the app sees as "now"."""
+
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def advance(self, **kwargs: float) -> None:
+        self.now += timedelta(**kwargs)
+
+
+@pytest.fixture
+def clock(client: TestClient) -> Clock:
+    """Freezes the app's clock at a fixed time; move it with clock.advance()."""
+    test_clock = Clock(datetime(2027, 1, 4, 9, 0, tzinfo=UTC))
+    main_app.dependency_overrides[utcnow] = lambda: test_clock.now
+    return test_clock
