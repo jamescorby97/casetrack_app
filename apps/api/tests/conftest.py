@@ -8,8 +8,11 @@ clean-up. The app's own commits become savepoints inside that transaction.
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, Engine, create_engine, text
@@ -17,10 +20,19 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
-from app.core.database import Base, get_session_factory
+from app.core.database import get_session_factory
 from app.main import app as main_app
 
 TEST_DB_NAME = "casetrack_test"
+ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+
+
+def alembic_config(connection: Connection) -> Config:
+    """Alembic config that runs migrations on the given connection."""
+    config = Config(str(ALEMBIC_INI))
+    config.attributes["connection"] = connection
+    config.attributes["configure_logger"] = False
+    return config
 
 
 def _test_database_url() -> str:
@@ -46,12 +58,23 @@ def _create_database_if_missing(url: str) -> None:
 
 @pytest.fixture(scope="session")
 def engine() -> Iterator[Engine]:
-    """One engine for the whole test run, with a fresh schema."""
+    """One engine for the whole test run.
+
+    The test database is wiped and rebuilt by running the real migrations, so
+    every test run also proves the migrations work from an empty database.
+    """
     url = _test_database_url()
+    db_name = make_url(url).database or ""
+    if not db_name.endswith("_test"):
+        # This fixture wipes the database. Refuse anything that isn't clearly a
+        # test database, in case TEST_DATABASE_URL is ever set by mistake.
+        pytest.exit(f"Refusing to run tests against database {db_name!r}", returncode=1)
     _create_database_if_missing(url)
     engine = create_engine(url)
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+        command.upgrade(alembic_config(conn), "head")
     yield engine
     engine.dispose()
 
