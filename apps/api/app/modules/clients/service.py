@@ -105,6 +105,16 @@ def update_client(
     return client
 
 
+def require_own_client(
+    db: Session, *, user: SessionContext, client_id: uuid.UUID
+) -> None:
+    """For other modules (e.g. cases): 404 unless this is the adviser's own client.
+
+    Doesn't record a view: it only checks ownership, it doesn't show the client.
+    """
+    _get_own_client(db, user, client_id)
+
+
 def _get_own_client(db: Session, user: SessionContext, client_id: uuid.UUID) -> Client:
     client = db.scalar(
         select(Client).where(

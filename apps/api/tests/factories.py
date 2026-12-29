@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.firm_context import set_context
+from app.modules.cases.models import Case, MortgageType, Stage
 from app.modules.clients.models import Client
 from app.modules.identity.models import Adviser, Firm
 from app.modules.identity.service import generate_invite_code
@@ -80,6 +81,30 @@ def make_client(
     return client
 
 
+def make_case(
+    db: Session,
+    client: Client,
+    *,
+    stage: Stage = Stage.NEW_LEAD,
+    mortgage_type: MortgageType = MortgageType.REMORTGAGE,
+) -> Case:
+    """A case for this client, owned by the client's adviser (fake data only)."""
+    set_context(db, firm_id=client.firm_id, adviser_id=client.adviser_id)
+    now = datetime.now(UTC)
+    case = Case(
+        firm_id=client.firm_id,
+        adviser_id=client.adviser_id,
+        client_id=client.id,
+        mortgage_type=mortgage_type,
+        stage=stage,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(case)
+    db.flush()
+    return case
+
+
 def act_as(db: Session, adviser: Adviser) -> None:
     """See the database as this adviser would (row-level security applies)."""
     set_context(db, firm_id=adviser.firm_id, adviser_id=adviser.id)
@@ -94,8 +119,8 @@ def as_owner(db: Session) -> Iterator[None]:
     """
     db.flush()
     db.execute(text("RESET ROLE"))
-    try:
-        yield
-    finally:
-        db.flush()
-        db.execute(text("SET LOCAL ROLE casetrack_app"))
+    yield
+    # Only on a normal exit: after a database error the transaction has failed
+    # and is rolled back at the end of the test anyway.
+    db.flush()
+    db.execute(text("SET LOCAL ROLE casetrack_app"))
