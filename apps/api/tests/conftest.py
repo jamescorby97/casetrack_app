@@ -13,6 +13,9 @@ import os
 os.environ.setdefault(
     "TOTP_ENCRYPTION_KEY", "dGVzdC1vbmx5LWtleS1ub3QtZm9yLXJlYWwtdXNlLTA="
 )
+# Tests check the production cookie settings, whatever your local .env says
+# (you may set COOKIE_SECURE=false there to use /docs over http).
+os.environ["COOKIE_SECURE"] = "true"
 
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
