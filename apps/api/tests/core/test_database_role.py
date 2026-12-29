@@ -41,24 +41,52 @@ def test_app_role_is_not_a_superuser_and_cannot_bypass_rls(
     assert role == (False, False, False, False)
 
 
-def test_app_role_can_use_every_app_table(connection: Connection) -> None:
-    # Catches a new table that the app role wasn't given access to.
-    missing = (
-        connection.execute(
-            text(
-                "SELECT c.relname FROM pg_class c "
-                "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "WHERE n.nspname = 'public' AND c.relkind = 'r' "
-                "AND c.relname <> 'alembic_version' "
-                "AND NOT has_table_privilege("
-                "  'casetrack_app', c.oid, 'SELECT, INSERT, UPDATE, DELETE')"
-            )
-        )
-        .scalars()
-        .all()
-    )
+# Tables where the app role deliberately has fewer rights than usual.
+RESTRICTED_TABLES = {
+    "alembic_version": set(),  # Alembic's bookkeeping: no access at all
+    "audit_events": {"INSERT"},  # append-only, and unreadable by the app
+}
+ALL_ROW_RIGHTS = {"SELECT", "INSERT", "UPDATE", "DELETE"}
 
-    assert missing == []
+
+def app_role_rights(connection: Connection) -> dict[str, set[str]]:
+    """Each table's row rights for casetrack_app, checked one right at a time.
+
+    (has_table_privilege with a comma-separated list is true if ANY of them is
+    held, so each is checked separately.)
+    """
+    rows = connection.execute(
+        text(
+            "SELECT c.relname, r.privilege FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) "
+            "  AS r(privilege) "
+            "WHERE n.nspname = 'public' AND c.relkind = 'r' "
+            "AND has_table_privilege('casetrack_app', c.oid, r.privilege)"
+        )
+    ).all()
+    tables = connection.execute(
+        text(
+            "SELECT c.relname FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind = 'r'"
+        )
+    ).scalars()
+    rights: dict[str, set[str]] = {table: set() for table in tables}
+    for table, privilege in rows:
+        rights[table].add(privilege)
+    return rights
+
+
+def test_app_role_has_exactly_the_rights_each_table_needs(
+    connection: Connection,
+) -> None:
+    # Catches a new table the app role can't use, and a restricted table
+    # (like the audit log) that has been given too much.
+    rights = app_role_rights(connection)
+
+    expected = {table: RESTRICTED_TABLES.get(table, ALL_ROW_RIGHTS) for table in rights}
+    assert rights == expected
 
 
 def test_app_role_cannot_create_tables(connection: Connection) -> None:
