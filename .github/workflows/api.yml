@@ -1,0 +1,85 @@
+# Backend checks: lint, formatting, types and tests against a real Postgres.
+# Runs on pull requests and on pushes to main, when backend files change.
+name: API
+
+on:
+  pull_request:
+    paths:
+      - "apps/api/**"
+      - ".github/workflows/api.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - ".github/workflows/api.yml"
+
+# Read-only: this workflow can't push code or change repository settings.
+permissions:
+  contents: read
+
+# A new push cancels a still-running check for the same branch.
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: apps/api
+
+    services:
+      # Same Postgres version as docker-compose.yml. Throwaway CI-only
+      # credentials: it holds test data only and is destroyed afterwards.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: casetrack
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: casetrack
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U casetrack -d casetrack"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Tests build casetrack_test as the owner, then run as casetrack_app
+      # (created by the migrations). No real secrets are needed; the tests
+      # supply their own throwaway 2FA encryption key.
+      MIGRATION_DATABASE_URL: postgresql+psycopg://casetrack:ci-only-password@localhost:5432/casetrack
+      DATABASE_URL: postgresql+psycopg://casetrack_app:unused@localhost:5432/casetrack
+
+    steps:
+      # Third-party actions are pinned to exact commits, not tags: a tag can be
+      # moved to point at different code, a commit can't.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+
+      # --locked fails if uv.lock doesn't match pyproject.toml (lock file not
+      # committed). Python 3.12 comes from .python-version.
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      - name: Type check
+        run: uv run mypy app tests migrations
+
+      - name: Tests
+        run: uv run pytest
