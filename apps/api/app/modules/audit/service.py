@@ -48,6 +48,14 @@ class AuditAction(StrEnum):
     CLIENT_VIEWED = "client.viewed"
     CLIENT_LIST_VIEWED = "client_list.viewed"
     CLIENT_UPDATED = "client.updated"  # details: {"fields": [...]} names only
+    # Cases
+    CASE_CREATED = "case.created"
+    CASE_VIEWED = "case.viewed"
+    CASE_LIST_VIEWED = "case_list.viewed"
+    CASE_UPDATED = "case.updated"  # details: {"fields": [...]} names only
+    CASE_STAGE_CHANGED = "case.stage_changed"  # details: {"from", "to"}
+    CASE_NOT_PROCEEDING = "case.not_proceeding"  # details: {"reason"}
+    CASE_REOPENED = "case.reopened"
 
 
 def record(

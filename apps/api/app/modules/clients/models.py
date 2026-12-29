@@ -3,7 +3,15 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -24,6 +32,9 @@ class Client(Base):
             unique=True,
             postgresql_where=text("client_reference IS NOT NULL"),
         ),
+        # Lets other tables link to a client AND its adviser together, so the
+        # database itself refuses e.g. a case whose adviser doesn't own the client.
+        UniqueConstraint("id", "adviser_id", name="uq_clients_id_adviser_id"),
         # Stored trimmed and in capitals, so "cla000123 " matches CLA000123.
         CheckConstraint(
             "client_reference = upper(btrim(client_reference))",
