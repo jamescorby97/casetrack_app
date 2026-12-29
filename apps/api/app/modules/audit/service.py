@@ -43,6 +43,11 @@ class AuditAction(StrEnum):
     TWO_FACTOR_RESET = "two_factor.reset"
     # Firm
     INVITE_CODE_REGENERATED = "invite_code.regenerated"
+    # Clients
+    CLIENT_CREATED = "client.created"
+    CLIENT_VIEWED = "client.viewed"
+    CLIENT_LIST_VIEWED = "client_list.viewed"
+    CLIENT_UPDATED = "client.updated"  # details: {"fields": [...]} names only
 
 
 def record(

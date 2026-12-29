@@ -13,11 +13,13 @@ import secrets
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.firm_context import set_context
+from app.modules.clients.models import Client
 from app.modules.identity.models import Adviser, Firm
 from app.modules.identity.service import generate_invite_code
 
@@ -51,6 +53,31 @@ def make_adviser(
     db.add(adviser)
     db.flush()
     return adviser
+
+
+def make_client(
+    db: Session,
+    adviser: Adviser,
+    *,
+    client_reference: str | None = None,
+    first_name: str = "Pat",
+    last_name: str = "Example",
+) -> Client:
+    """A client owned by this adviser (fake data only)."""
+    act_as(db, adviser)
+    now = datetime.now(UTC)
+    client = Client(
+        firm_id=adviser.firm_id,
+        adviser_id=adviser.id,
+        client_reference=client_reference,
+        first_applicant_first_name=first_name,
+        first_applicant_last_name=last_name,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(client)
+    db.flush()
+    return client
 
 
 def act_as(db: Session, adviser: Adviser) -> None:
