@@ -30,7 +30,7 @@ firm_router = APIRouter(prefix="/firm", tags=["firm"])
 
 
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
-def signup(body: SignupRequest, db: DbSession) -> SignupResponse:
+def signup(body: SignupRequest, db: DbSession, now: Now) -> SignupResponse:
     if body.invite_code is not None:
         adviser = service.sign_up_with_invite(
             db,
@@ -38,6 +38,7 @@ def signup(body: SignupRequest, db: DbSession) -> SignupResponse:
             email=body.email,
             full_name=body.full_name,
             password=body.password,
+            now=now,
         )
     else:
         assert body.firm_name is not None  # guaranteed by SignupRequest
@@ -47,6 +48,7 @@ def signup(body: SignupRequest, db: DbSession) -> SignupResponse:
             email=body.email,
             full_name=body.full_name,
             password=body.password,
+            now=now,
         )
     return SignupResponse.from_adviser(adviser)
 
@@ -161,9 +163,11 @@ def get_invite(user: CurrentAdviser, db: DbSession) -> InviteCodeResponse:
 
 
 @firm_router.post("/invite/regenerate")
-def regenerate_invite(user: CurrentAdviser, db: DbSession) -> InviteCodeResponse:
+def regenerate_invite(
+    user: CurrentAdviser, db: DbSession, now: Now
+) -> InviteCodeResponse:
     return InviteCodeResponse(
-        invite_code=service.regenerate_invite_code(db, firm_id=user.firm_id)
+        invite_code=service.regenerate_invite_code(db, firm_id=user.firm_id, now=now)
     )
 
 

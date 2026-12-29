@@ -26,6 +26,7 @@ from app.core.errors import BadRequest, Conflict, InvalidInput
 from app.core.firm_context import set_context
 from app.core.passwords import password_problem
 from app.core.security import check_password, hash_password
+from app.modules.audit.service import AuditAction, record
 from app.modules.identity.models import Adviser, AdviserSession, Firm, RecoveryCode
 
 # Capitals and digits without look-alikes (no 0/O, 1/I/L), so codes are easy
@@ -54,11 +55,17 @@ def get_invite_code(db: Session, *, firm_id: uuid.UUID) -> str:
     return _firm(db, firm_id).invite_code
 
 
-def regenerate_invite_code(db: Session, *, firm_id: uuid.UUID) -> str:
+def regenerate_invite_code(db: Session, *, firm_id: uuid.UUID, now: datetime) -> str:
     """Replace the firm's invite code. The old one stops working at once."""
     firm = _firm(db, firm_id)
     firm.invite_code = generate_invite_code()
-    db.flush()
+    record(
+        db,
+        AuditAction.INVITE_CODE_REGENERATED,
+        now=now,
+        entity_type="firm",
+        entity_id=firm.id,
+    )
     return firm.invite_code
 
 
@@ -69,7 +76,13 @@ def _firm(db: Session, firm_id: uuid.UUID) -> Firm:
 
 
 def sign_up_new_firm(
-    db: Session, *, firm_name: str, email: str, full_name: str, password: str
+    db: Session,
+    *,
+    firm_name: str,
+    email: str,
+    full_name: str,
+    password: str,
+    now: datetime,
 ) -> Adviser:
     """Create a firm and its first adviser."""
     _check_password(password)
@@ -82,7 +95,7 @@ def sign_up_new_firm(
     db.flush()
     # If the email is taken this raises, and the whole request (firm included)
     # is rolled back by the per-request transaction.
-    return _create_adviser(
+    adviser = _create_adviser(
         db,
         adviser_id=adviser_id,
         firm=firm,
@@ -90,10 +103,26 @@ def sign_up_new_firm(
         full_name=full_name,
         password=password,
     )
+    record(db, AuditAction.FIRM_CREATED, now=now, entity_type="firm", entity_id=firm_id)
+    record(
+        db,
+        AuditAction.ADVISER_SIGNED_UP,
+        now=now,
+        entity_type="adviser",
+        entity_id=adviser_id,
+        details={"joined_with": "new_firm"},
+    )
+    return adviser
 
 
 def sign_up_with_invite(
-    db: Session, *, invite_code: str, email: str, full_name: str, password: str
+    db: Session,
+    *,
+    invite_code: str,
+    email: str,
+    full_name: str,
+    password: str,
+    now: datetime,
 ) -> Adviser:
     """Create an adviser in the firm that owns this invite code."""
     _check_password(password)
@@ -106,7 +135,7 @@ def sign_up_with_invite(
         raise BadRequest("Invite code not recognised.")
     adviser_id = uuid.uuid4()
     set_context(db, firm_id=firm_id, adviser_id=adviser_id)
-    return _create_adviser(
+    adviser = _create_adviser(
         db,
         adviser_id=adviser_id,
         firm=_firm(db, firm_id),
@@ -114,6 +143,15 @@ def sign_up_with_invite(
         full_name=full_name,
         password=password,
     )
+    record(
+        db,
+        AuditAction.ADVISER_SIGNED_UP,
+        now=now,
+        entity_type="adviser",
+        entity_id=adviser_id,
+        details={"joined_with": "invite_code"},
+    )
+    return adviser
 
 
 def _check_password(password: str) -> None:
@@ -209,17 +247,26 @@ def log_in(
         return LoginFailed(401, LOGIN_FAILED_MESSAGE)
 
     if adviser.login_paused_until is not None and adviser.login_paused_until > now:
+        record(db, AuditAction.LOGIN_BLOCKED_PAUSED, now=now)
         return LoginFailed(429, LOGIN_PAUSED_MESSAGE)
 
     result = check_password(password, adviser.password_hash)
     if not result.valid:
         adviser.failed_login_count += 1
+        record(
+            db,
+            AuditAction.LOGIN_FAILED,
+            now=now,
+            details={"reason": "wrong_password"},
+        )
         if adviser.failed_login_count >= MAX_FAILED_LOGINS:
             adviser.login_paused_until = now + LOGIN_PAUSE
             adviser.failed_login_count = 0
+            record(db, AuditAction.LOGIN_PAUSED, now=now)
         return LoginFailed(401, LOGIN_FAILED_MESSAGE)
 
     if not adviser.is_active:
+        record(db, AuditAction.LOGIN_FAILED, now=now, details={"reason": "deactivated"})
         return LoginFailed(401, LOGIN_FAILED_MESSAGE)
 
     adviser.failed_login_count = 0
@@ -229,17 +276,24 @@ def log_in(
         adviser.password_hash = result.new_hash
 
     token = secrets.token_urlsafe(32)
-    db.add(
-        AdviserSession(
-            token_hash=_hash_token(token),
-            adviser_id=adviser.id,
-            firm_id=adviser.firm_id,
-            created_at=now,
-            last_seen_at=now,
-            expires_at=now + SESSION_MAX_LENGTH,
-        )
+    session = AdviserSession(
+        token_hash=_hash_token(token),
+        adviser_id=adviser.id,
+        firm_id=adviser.firm_id,
+        created_at=now,
+        last_seen_at=now,
+        expires_at=now + SESSION_MAX_LENGTH,
     )
+    db.add(session)
     db.flush()
+    # Password accepted; the login is only complete after 2FA (two_factor.passed).
+    record(
+        db,
+        AuditAction.LOGIN_SUCCEEDED,
+        now=now,
+        entity_type="session",
+        entity_id=session.id,
+    )
     two_factor: TwoFactorStep = (
         "code_required" if adviser.totp_enabled else "setup_required"
     )
@@ -292,7 +346,9 @@ def log_out(db: Session, *, token: str, now: datetime) -> None:
     )
     if session is not None and session.ended_at is None:
         session.ended_at = now
-        db.flush()
+        record(
+            db, AuditAction.LOGOUT, now=now, entity_type="session", entity_id=session.id
+        )
 
 
 def get_adviser(db: Session, adviser_id: uuid.UUID) -> Adviser:
@@ -397,6 +453,13 @@ def confirm_two_factor_setup(
     adviser.totp_enabled = True
     recovery_codes = _replace_recovery_codes(db, adviser, now)
     new_token = _complete_two_factor(db, session, now)
+    record(
+        db,
+        AuditAction.TWO_FACTOR_ENABLED,
+        now=now,
+        entity_type="session",
+        entity_id=session.id,
+    )
     return TwoFactorPassed(new_token=new_token, recovery_codes=recovery_codes)
 
 
@@ -409,7 +472,15 @@ def verify_two_factor(
         raise BadRequest("Set up two-factor authentication first.")
     if not _code_is_valid(session.adviser, code, now):
         return _record_failed_code(db, session, now)
-    return TwoFactorPassed(new_token=_complete_two_factor(db, session, now))
+    new_token = _complete_two_factor(db, session, now)
+    record(
+        db,
+        AuditAction.TWO_FACTOR_PASSED,
+        now=now,
+        entity_type="session",
+        entity_id=session.id,
+    )
+    return TwoFactorPassed(new_token=new_token)
 
 
 def use_recovery_code(
@@ -439,6 +510,14 @@ def use_recovery_code(
             )
         ).all()
     )
+    record(
+        db,
+        AuditAction.RECOVERY_CODE_USED,
+        now=now,
+        entity_type="session",
+        entity_id=session.id,
+        details={"remaining_recovery_codes": remaining},
+    )
     return TwoFactorPassed(new_token=new_token, remaining_recovery_codes=remaining)
 
 
@@ -461,7 +540,14 @@ def reset_two_factor(db: Session, *, email: str, now: datetime) -> Adviser | Non
         )
     ):
         session.ended_at = now
-    db.flush()
+    record(
+        db,
+        AuditAction.TWO_FACTOR_RESET,
+        now=now,
+        entity_type="adviser",
+        entity_id=adviser.id,
+        details={"by": "admin_script"},
+    )
     return adviser
 
 
@@ -502,11 +588,23 @@ def _record_failed_code(
     db: Session, session: AdviserSession, now: datetime
 ) -> TwoFactorFailed:
     session.failed_two_factor_count += 1
+    record(
+        db,
+        AuditAction.TWO_FACTOR_FAILED,
+        now=now,
+        entity_type="session",
+        entity_id=session.id,
+    )
     if session.failed_two_factor_count >= MAX_FAILED_TWO_FACTOR:
         session.ended_at = now
-        db.flush()
+        record(
+            db,
+            AuditAction.TWO_FACTOR_TOO_MANY_FAILURES,
+            now=now,
+            entity_type="session",
+            entity_id=session.id,
+        )
         return TwoFactorFailed(TOO_MANY_CODES_MESSAGE, session_ended=True)
-    db.flush()
     return TwoFactorFailed(WRONG_CODE_MESSAGE, session_ended=False)
 
 
