@@ -8,6 +8,7 @@ import { LoginPage } from "@/features/auth/login-page";
 import { SignupPage } from "@/features/auth/signup-page";
 import { TwoFactorCodePage } from "@/features/auth/two-factor-code-page";
 import { TwoFactorSetupPage } from "@/features/auth/two-factor-setup-page";
+import { NeedsActionPage } from "@/features/needs-action/needs-action-page";
 import { ComingSoon } from "@/features/placeholder/coming-soon";
 import { AppShell } from "@/features/shell/app-shell";
 
@@ -21,9 +22,10 @@ export const routes: RouteObject[] = [
     children: [
       // Advisers land on the cases that need them.
       { index: true, element: <Navigate to="/needs-action" replace /> },
-      { path: "/needs-action", element: <ComingSoon title="Needs action" /> },
+      { path: "/needs-action", element: <NeedsActionPage /> },
       { path: "/pipeline", element: <ComingSoon title="Pipeline" /> },
       { path: "/clients", element: <ComingSoon title="Clients" /> },
+      { path: "/cases/:caseId", element: <ComingSoon title="Case" /> },
       { path: "*", element: <ComingSoon title="Page not found" /> },
     ],
   },

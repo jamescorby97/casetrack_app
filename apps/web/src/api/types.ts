@@ -5,3 +5,5 @@ type Schemas = components["schemas"];
 
 export type Stage = Schemas["Stage"];
 export type MortgageType = Schemas["MortgageType"];
+export type CaseRow = Schemas["CaseRowResponse"];
+export type DueCase = Schemas["DueCaseResponse"];

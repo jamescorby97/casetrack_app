@@ -12,13 +12,18 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { to: "/needs-action", label: "Needs action" },
-  { to: "/pipeline", label: "Pipeline" },
-  { to: "/clients", label: "Clients" },
+  { to: "/needs-action", label: "Needs action", showsCount: true },
+  { to: "/pipeline", label: "Pipeline", showsCount: false },
+  { to: "/clients", label: "Clients", showsCount: false },
 ];
 
 export function AppShell() {
   const me = $api.useQuery("get", "/api/auth/me", {}, { retry: false });
+  // The same request as the Needs action page, so it's fetched once and shared.
+  const needsAction = $api.useQuery("get", "/api/cases/needs-action", {}, { enabled: !!me.data });
+  const count = needsAction.data
+    ? needsAction.data.due.length + needsAction.data.no_next_contact.length
+    : 0;
   const logout = $api.useMutation("post", "/api/auth/logout");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -53,7 +58,7 @@ export function AppShell() {
             to={item.to}
             className={({ isActive }) =>
               cn(
-                "rounded-md border px-2 py-2 text-[13px] transition-colors duration-100",
+                "flex items-center justify-between rounded-md border px-2 py-2 text-[13px] transition-colors duration-100",
                 isActive
                   ? "border-border bg-card font-medium text-primary"
                   : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground",
@@ -61,6 +66,12 @@ export function AppShell() {
             }
           >
             {item.label}
+            {item.showsCount && count > 0 && (
+              <span className="rounded-sm bg-attention-container px-1.5 text-xs text-attention tabular-nums">
+                {count}
+                <span className="sr-only"> cases</span>
+              </span>
+            )}
           </NavLink>
         ))}
         <div className="flex-1" />

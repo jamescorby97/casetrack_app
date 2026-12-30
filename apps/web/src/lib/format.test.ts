@@ -1,4 +1,11 @@
-import { describeOverdue, formatDate, formatPence, formatShortDate } from "./format";
+import {
+  describeOverdue,
+  formatDate,
+  formatPence,
+  formatShortDate,
+  formatUkDate,
+  formatUkToday,
+} from "./format";
 
 test.each([
   [28_500_000, "£285,000"],
@@ -26,4 +33,14 @@ test.each([
   [7, "7 days overdue"],
 ])("describeOverdue(%i) is %s", (days, expected) => {
   expect(describeOverdue(days)).toBe(expected);
+});
+
+test("moments are shown as their UK date", () => {
+  // 23:30 UTC on 1 June is 00:30 on 2 June in the UK (summer time).
+  expect(formatUkDate("2027-06-01T23:30:00Z")).toBe("2 Jun 2027");
+  expect(formatUkDate("2026-12-12T09:00:00Z")).toBe("12 Dec 2026");
+});
+
+test("today's UK date for headers", () => {
+  expect(formatUkToday(new Date("2027-01-04T09:00:00Z"))).toBe("Monday 4 Jan 2027");
 });
