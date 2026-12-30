@@ -1,6 +1,6 @@
 import type { Stage } from "@/api/types";
 
-import { STAGES, stageLabel, stageNumber } from "./stages";
+import { nextStage, STAGES, stageLabel, stageNumber } from "./stages";
 
 // Every value the API can send. If the backend adds a stage, `pnpm
 // generate:api` changes the Stage type and this list stops compiling.
@@ -24,4 +24,10 @@ test("stage numbers and labels", () => {
   expect(stageNumber("application")).toBe(6);
   expect(stageNumber("complete")).toBe(8);
   expect(stageLabel("docs_outstanding")).toBe("Docs outstanding");
+});
+
+test("the next stage", () => {
+  expect(nextStage("new_lead")).toBe("meeting_completed");
+  expect(nextStage("offered")).toBe("complete");
+  expect(nextStage("complete")).toBeNull();
 });

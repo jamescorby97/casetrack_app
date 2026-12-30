@@ -4,6 +4,7 @@ import {
   formatPence,
   formatShortDate,
   formatUkDate,
+  formatUkDateTime,
   formatUkToday,
   daysOverdue,
   ukToday,
@@ -58,4 +59,9 @@ test("days overdue", () => {
   expect(daysOverdue("2027-01-07", "2027-01-04")).toBe(-3);
   // Across the clocks changing (29 March 2027): still whole days.
   expect(daysOverdue("2027-03-27", "2027-03-30")).toBe(3);
+});
+
+test("UK date and time, in summer time too", () => {
+  expect(formatUkDateTime("2027-01-04T09:15:00Z")).toBe("4 Jan 2027, 09:15");
+  expect(formatUkDateTime("2027-06-01T23:30:00Z")).toBe("2 Jun 2027, 00:30");
 });
