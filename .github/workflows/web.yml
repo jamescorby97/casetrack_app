@@ -1,0 +1,81 @@
+# Frontend checks: lint, formatting, types, tests and a production build, plus
+# a check that the generated API client matches the backend.
+name: Web
+
+on:
+  pull_request:
+    paths:
+      - "apps/web/**"
+      # A backend change can make the generated client out of date.
+      - "apps/api/app/**"
+      - ".github/workflows/web.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "apps/api/app/**"
+      - ".github/workflows/web.yml"
+
+# Read-only: this workflow can't push code or change repository settings.
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: apps/web
+
+    steps:
+      # Third-party actions are pinned to exact commits, not tags (see api.yml).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The pnpm version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/web/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      # Fails if pnpm-lock.yaml doesn't match package.json.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint and formatting
+        run: pnpm lint
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # Regenerates the client from the backend and fails if it differs from
+      # the committed one: run `pnpm generate:api` and commit the result.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          working-directory: apps/api
+
+      - name: Generated API client is up to date
+        run: |
+          (cd ../api && uv sync --locked)
+          pnpm generate:api
+          git diff --exit-code -- openapi.json src/api/schema.d.ts

@@ -1,0 +1,6 @@
+{
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }],
+  // Repeated here (it's in tsconfig.app.json) because the shadcn CLI reads only this file.
+  "compilerOptions": { "paths": { "@/*": ["./src/*"] } }
+}

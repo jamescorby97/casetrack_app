@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.security import check_password
 from app.modules.identity.models import Adviser, Firm
 from app.modules.identity.service import INVITE_CODE_ALPHABET
+from tests.conftest import Clock
 from tests.factories import as_owner, make_adviser, make_firm
 
 PASSWORD = "blue-kettle-river-42"
@@ -228,3 +229,23 @@ def test_blank_full_name_is_rejected(client: TestClient) -> None:
     response = client.post("/auth/signup", json=new_firm_body(full_name="   "))
 
     assert response.status_code == 422
+
+
+# --- Passwords are kept exactly as typed ---
+
+
+def test_spaces_at_the_ends_of_a_password_are_kept(
+    client: TestClient, clock: Clock
+) -> None:
+    password = "  blue kettle river  "
+    client.post("/auth/signup", json=new_firm_body(password=password))
+
+    exact = client.post(
+        "/auth/login", json={"email": "sam@example.com", "password": password}
+    )
+    trimmed = client.post(
+        "/auth/login", json={"email": "sam@example.com", "password": password.strip()}
+    )
+
+    assert exact.status_code == 200
+    assert trimmed.status_code == 401
