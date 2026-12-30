@@ -188,18 +188,29 @@ def test_weak_passwords_are_rejected(
     assert count(db, Adviser) == 0
 
 
+def test_without_a_firm_name_the_firm_is_named_after_the_adviser(
+    client: TestClient, db: Session
+) -> None:
+    # What the web app sends: each adviser signs up as themselves.
+    body = {k: v for k, v in new_firm_body().items() if k != "firm_name"}
+
+    response = client.post("/auth/signup", json=body)
+
+    assert response.status_code == 201
+    assert response.json()["firm_name"] == "Sam Example"
+    assert count(db, Firm) == 1
+
+
 # --- Invalid requests ---
 
 
-def test_must_send_firm_name_or_invite_code_not_both(
+def test_cannot_send_both_firm_name_and_invite_code(
     client: TestClient, db: Session
 ) -> None:
     make_firm(db)
     both = new_firm_body(invite_code="ABCDEFGHJKMN")
-    neither = {k: v for k, v in new_firm_body().items() if k != "firm_name"}
 
     assert client.post("/auth/signup", json=both).status_code == 422
-    assert client.post("/auth/signup", json=neither).status_code == 422
 
 
 def test_validation_errors_never_echo_the_password(client: TestClient) -> None:

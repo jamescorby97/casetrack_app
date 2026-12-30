@@ -776,7 +776,9 @@ export interface components {
     };
     /**
      * SignupRequest
-     * @description Create a new firm (send firm_name) or join one (send invite_code).
+     * @description Sign up as an adviser. Without an invite_code this creates the adviser's
+     *     own firm, named firm_name if given, else after the adviser. With an
+     *     invite_code it joins that firm instead.
      */
     SignupRequest: {
       /**

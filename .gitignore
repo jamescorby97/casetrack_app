@@ -25,3 +25,7 @@ htmlcov/
 CLAUDE.md
 # Editor settings
 .vscode/
+
+# Playwright output
+test-results/
+playwright-report/

@@ -5,8 +5,10 @@ import "./index.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { createBrowserRouter, RouterProvider } from "react-router";
 
-import { App } from "./app";
+import { setSessionEndedHandler } from "./api/client";
+import { routes } from "./routes";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -19,13 +21,22 @@ const queryClient = new QueryClient({
   },
 });
 
+const router = createBrowserRouter(routes);
+
+// Any 401 outside the login flow: forget cached data (it may hold client
+// names) and go to the login page.
+setSessionEndedHandler(() => {
+  queryClient.clear();
+  void router.navigate("/login?ended=1");
+});
+
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");
 
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
 );
