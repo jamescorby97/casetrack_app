@@ -23,7 +23,13 @@ export const routes: RouteObject[] = [
       // Advisers land on the cases that need them.
       { index: true, element: <Navigate to="/needs-action" replace /> },
       { path: "/needs-action", element: <NeedsActionPage /> },
-      { path: "/pipeline", element: <ComingSoon title="Pipeline" /> },
+      {
+        path: "/pipeline",
+        // Loaded on first visit: it brings AG Grid, most of the app's size.
+        lazy: async () => ({
+          Component: (await import("@/features/pipeline/pipeline-page")).PipelinePage,
+        }),
+      },
       { path: "/clients", element: <ComingSoon title="Clients" /> },
       { path: "/cases/:caseId", element: <ComingSoon title="Case" /> },
       { path: "*", element: <ComingSoon title="Page not found" /> },

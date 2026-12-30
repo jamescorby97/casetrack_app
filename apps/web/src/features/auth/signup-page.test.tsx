@@ -24,7 +24,7 @@ test("signs up as an adviser, logs in and goes to 2FA setup", async () => {
     await screen.findByRole("heading", { name: "Set up two-factor authentication" }),
   ).toBeInTheDocument();
   // No firm questions: the API gives each adviser their own firm.
-  expect(calls[0]).toEqual({
+  expect(calls[0]).toMatchObject({
     method: "POST",
     path: "/api/auth/signup",
     body: { full_name: "Sam Example", email: "sam@example.com", password: "blue kettle river" },

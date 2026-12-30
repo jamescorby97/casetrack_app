@@ -11,6 +11,11 @@ export default defineConfig({
     // "@/components/ui/button" means src/components/ui/button (shadcn/ui's convention).
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
+  build: {
+    // The pipeline's file is mostly AG Grid (~840 kB before compression) and
+    // only loads on that page. Warn if any file grows past it.
+    chunkSizeWarningLimit: 900,
+  },
   server: {
     port: 5173,
     strictPort: true,

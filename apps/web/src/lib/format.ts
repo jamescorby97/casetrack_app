@@ -68,6 +68,19 @@ export function formatUkToday(now: Date): string {
   return ukLongDate.format(now).replace(",", "");
 }
 
+const isoUkDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" });
+
+/** Today's UK calendar date as the API writes dates: "2027-01-04". */
+export function ukToday(now: Date): string {
+  return isoUkDate.format(now);
+}
+
+/** Whole days from `dueDate` to `today` (both "YYYY-MM-DD"): 7 is a week late, -3 is in 3 days. */
+export function daysOverdue(dueDate: string, today: string): number {
+  const day = 24 * 60 * 60 * 1000;
+  return Math.round((Date.parse(today) - Date.parse(dueDate)) / day);
+}
+
 /** 0 → "Due today"; 1 → "1 day overdue"; 7 → "7 days overdue". */
 export function describeOverdue(daysOverdue: number): string {
   if (daysOverdue <= 0) return "Due today";
