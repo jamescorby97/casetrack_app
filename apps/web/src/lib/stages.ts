@@ -17,6 +17,11 @@ export function stageNumber(stage: Stage): number {
   return STAGES.findIndex((s) => s.value === stage) + 1;
 }
 
+/** The stage after this one, or null once complete. */
+export function nextStage(stage: Stage): Stage | null {
+  return STAGES[stageNumber(stage)]?.value ?? null;
+}
+
 export function stageLabel(stage: Stage): string {
   return STAGES[stageNumber(stage) - 1]?.label ?? stage;
 }

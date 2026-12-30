@@ -9,6 +9,7 @@ import { SignupPage } from "@/features/auth/signup-page";
 import { TwoFactorCodePage } from "@/features/auth/two-factor-code-page";
 import { TwoFactorSetupPage } from "@/features/auth/two-factor-setup-page";
 import { NeedsActionPage } from "@/features/needs-action/needs-action-page";
+import { CasePage } from "@/features/cases/case-page";
 import { ClientPage } from "@/features/clients/client-page";
 import { NewLeadPage } from "@/features/clients/new-lead-page";
 import { ComingSoon } from "@/features/placeholder/coming-soon";
@@ -41,7 +42,7 @@ export const routes: RouteObject[] = [
       },
       { path: "/clients/:clientId", element: <ClientPage /> },
       { path: "/leads/new", element: <NewLeadPage /> },
-      { path: "/cases/:caseId", element: <ComingSoon title="Case" /> },
+      { path: "/cases/:caseId", element: <CasePage /> },
       { path: "*", element: <ComingSoon title="Page not found" /> },
     ],
   },

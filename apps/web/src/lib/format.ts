@@ -63,6 +63,20 @@ export function formatUkDate(isoDateTime: string): string {
   return ukDate.format(new Date(isoDateTime));
 }
 
+const ukDateTime = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/London",
+});
+
+/** A moment as UK date and time: "4 Jan 2027, 09:15". */
+export function formatUkDateTime(isoDateTime: string): string {
+  return ukDateTime.format(new Date(isoDateTime));
+}
+
 /** Today in the UK, for page headers: "Monday 4 Jan 2027". */
 export function formatUkToday(now: Date): string {
   return ukLongDate.format(now).replace(",", "");
