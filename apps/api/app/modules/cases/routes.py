@@ -1,8 +1,9 @@
 """HTTP endpoints for cases. Thin: parse, call the service, return."""
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 
 from app.core.clock import Now
 from app.core.database import DbSession
@@ -12,10 +13,13 @@ from app.modules.cases.schemas import (
     CaseDetailResponse,
     CaseListResponse,
     CaseResponse,
+    CaseRowResponse,
     CaseUpdate,
+    NeedsActionResponse,
     NoteCreate,
     NoteResponse,
     NotProceedingRequest,
+    PipelineResponse,
     StageChangeRequest,
     StageEventResponse,
 )
@@ -44,6 +48,24 @@ def list_client_cases(
 ) -> CaseListResponse:
     cases = service.list_client_cases(db, user=user, client_id=client_id, now=now)
     return CaseListResponse(cases=[CaseResponse.from_case(c) for c in cases])
+
+
+# These two come before /cases/{case_id}, or "needs-action" would be read as an id.
+@router.get("/cases")
+def pipeline(
+    user: CurrentAdviser,
+    db: DbSession,
+    now: Now,
+    include: Annotated[list[service.PipelineInclude], Query()] = [],  # noqa: B006
+) -> PipelineResponse:
+    """Active cases; add ?include=complete and/or ?include=not_proceeding."""
+    rows = service.list_pipeline(db, user=user, include=set(include), now=now)
+    return PipelineResponse(cases=[CaseRowResponse.from_row(r) for r in rows])
+
+
+@router.get("/cases/needs-action")
+def needs_action(user: CurrentAdviser, db: DbSession, now: Now) -> NeedsActionResponse:
+    return NeedsActionResponse.from_result(service.needs_action(db, user=user, now=now))
 
 
 @router.get("/cases/{case_id}")
