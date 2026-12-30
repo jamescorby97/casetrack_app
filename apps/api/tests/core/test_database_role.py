@@ -45,6 +45,7 @@ def test_app_role_is_not_a_superuser_and_cannot_bypass_rls(
 RESTRICTED_TABLES = {
     "alembic_version": set(),  # Alembic's bookkeeping: no access at all
     "audit_events": {"INSERT"},  # append-only, and unreadable by the app
+    "case_notes": {"SELECT", "INSERT"},  # fixed once written
 }
 ALL_ROW_RIGHTS = {"SELECT", "INSERT", "UPDATE", "DELETE"}
 
