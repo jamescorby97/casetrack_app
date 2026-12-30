@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 
 import { CaseFields } from "./case-fields";
 import { caseBody, type CaseValues } from "./case-form";
+import { Notes } from "./notes";
 
 type CaseDetail = components["schemas"]["CaseDetailResponse"];
 type Reason = components["schemas"]["NotProceedingReason"];
@@ -86,6 +87,7 @@ export function CasePage() {
 
       <StagePanel theCase={data} />
       <Details theCase={data} />
+      <Notes caseId={data.id} notes={data.notes} />
       <History theCase={data} />
     </div>
   );
