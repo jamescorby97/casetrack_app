@@ -6,7 +6,7 @@
  *
  *   const { data } = $api.useQuery("get", "/api/cases/needs-action");
  */
-import createFetchClient from "openapi-fetch";
+import createFetchClient, { type Middleware } from "openapi-fetch";
 import createClient from "openapi-react-query";
 
 import type { paths } from "./schema";
@@ -23,3 +23,28 @@ export const fetchClient = createFetchClient<paths>({
 
 /** TanStack Query hooks for every endpoint: $api.useQuery, $api.useMutation. */
 export const $api = createClient(fetchClient);
+
+// --- When the session ends ---
+// A 401 from any endpoint outside /api/auth means the session has ended
+// (30 minutes idle, the 12-hour limit, or logged out elsewhere). The login
+// and 2FA endpoints answer 401 as part of normal use, so they're left to
+// their own screens.
+
+let onSessionEnded: () => void = () => undefined;
+
+/** Set once, by the router: what to do when the session ends. */
+export function setSessionEndedHandler(handler: () => void): void {
+  onSessionEnded = handler;
+}
+
+const sessionEnded: Middleware = {
+  onResponse({ request, response }) {
+    const path = new URL(request.url).pathname;
+    if (response.status === 401 && !path.startsWith("/api/auth/")) {
+      onSessionEnded();
+    }
+    return undefined;
+  },
+};
+
+fetchClient.use(sessionEnded);

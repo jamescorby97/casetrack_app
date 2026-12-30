@@ -41,7 +41,6 @@ def signup(body: SignupRequest, db: DbSession, now: Now) -> SignupResponse:
             now=now,
         )
     else:
-        assert body.firm_name is not None  # guaranteed by SignupRequest
         adviser = service.sign_up_new_firm(
             db,
             firm_name=body.firm_name,

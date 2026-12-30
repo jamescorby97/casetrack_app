@@ -78,19 +78,25 @@ def _firm(db: Session, firm_id: uuid.UUID) -> Firm:
 def sign_up_new_firm(
     db: Session,
     *,
-    firm_name: str,
+    firm_name: str | None,
     email: str,
     full_name: str,
     password: str,
     now: datetime,
 ) -> Adviser:
-    """Create a firm and its first adviser."""
+    """Create a firm and its first adviser.
+
+    The web app doesn't ask for a firm name (each adviser signs up as
+    themselves; firms join advisers up later, by invite), so the firm is
+    named after the adviser unless a name is given.
+    """
     _check_password(password)
     # Choose the IDs first, so we can act as the new adviser in the new firm
     # before inserting: RLS only lets us create rows for "ourselves".
     firm_id, adviser_id = uuid.uuid4(), uuid.uuid4()
     set_context(db, firm_id=firm_id, adviser_id=adviser_id)
-    firm = Firm(id=firm_id, name=firm_name.strip(), invite_code=generate_invite_code())
+    name = (firm_name or full_name).strip()
+    firm = Firm(id=firm_id, name=name, invite_code=generate_invite_code())
     db.add(firm)
     db.flush()
     # If the email is taken this raises, and the whole request (firm included)

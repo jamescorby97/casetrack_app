@@ -25,7 +25,9 @@ Password = Annotated[
 
 
 class SignupRequest(BaseModel):
-    """Create a new firm (send firm_name) or join one (send invite_code)."""
+    """Sign up as an adviser. Without an invite_code this creates the adviser's
+    own firm, named firm_name if given, else after the adviser. With an
+    invite_code it joins that firm instead."""
 
     model_config = ConfigDict(
         str_strip_whitespace=True,
@@ -41,11 +43,11 @@ class SignupRequest(BaseModel):
     invite_code: str | None = Field(default=None, min_length=1, max_length=64)
 
     @model_validator(mode="after")
-    def exactly_one_of_firm_name_or_invite_code(self) -> Self:
-        if (self.firm_name is None) == (self.invite_code is None):
+    def not_both_firm_name_and_invite_code(self) -> Self:
+        if self.firm_name is not None and self.invite_code is not None:
             raise ValueError(
-                "Send either firm_name (to create a new firm) "
-                "or invite_code (to join one), not both."
+                "Send firm_name (to name a new firm) or invite_code "
+                "(to join one), not both."
             )
         return self
 
