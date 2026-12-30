@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -76,6 +77,10 @@ class Case(Base):
         ),
         # Lets stage_events link to a case AND its adviser together.
         UniqueConstraint("id", "adviser_id", name="uq_cases_id_adviser_id"),
+        # The "needs action" list: one adviser's cases by next contact date.
+        Index(
+            "ix_cases_adviser_id_next_contact_date", "adviser_id", "next_contact_date"
+        ),
         CheckConstraint(_one_of("stage", Stage), name="stage_valid"),
         CheckConstraint(_one_of("mortgage_type", MortgageType), name="type_valid"),
         CheckConstraint(

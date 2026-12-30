@@ -6,6 +6,8 @@ adviser explicitly, so a mistake in either layer alone can't leak data.
 """
 
 import uuid
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -113,6 +115,44 @@ def require_own_client(
     Doesn't record a view: it only checks ownership, it doesn't show the client.
     """
     _get_own_client(db, user, client_id)
+
+
+@dataclass(frozen=True)
+class ClientSummary:
+    """What other modules may show about a client in a list (e.g. the pipeline)."""
+
+    name: str  # "Pat Evans", or "Pat Evans & Sam Evans" for two applicants
+    client_reference: str | None
+
+
+def summaries(
+    db: Session, *, user: SessionContext, client_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, ClientSummary]:
+    """Names and references for the adviser's own clients among these IDs.
+
+    Doesn't record a view: the caller records the list it shows them in.
+    """
+    if not client_ids:
+        return {}
+    clients = db.scalars(
+        select(Client).where(
+            Client.adviser_id == user.adviser_id, Client.id.in_(client_ids)
+        )
+    )
+    return {
+        c.id: ClientSummary(
+            name=_household_name(c), client_reference=c.client_reference
+        )
+        for c in clients
+    }
+
+
+def _household_name(client: Client) -> str:
+    first = f"{client.first_applicant_first_name} {client.first_applicant_last_name}"
+    if client.second_applicant_first_name is None:
+        return first
+    second = f"{client.second_applicant_first_name} {client.second_applicant_last_name}"
+    return f"{first} & {second}"
 
 
 def _get_own_client(db: Session, user: SessionContext, client_id: uuid.UUID) -> Client:

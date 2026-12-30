@@ -56,6 +56,8 @@ class AuditAction(StrEnum):
     CASE_STAGE_CHANGED = "case.stage_changed"  # details: {"from", "to"}
     CASE_NOT_PROCEEDING = "case.not_proceeding"  # details: {"reason"}
     CASE_REOPENED = "case.reopened"
+    PIPELINE_VIEWED = "pipeline.viewed"  # details: {"count", "include"}
+    NEEDS_ACTION_VIEWED = "needs_action.viewed"  # details: {"count"}
     CASE_NOTE_ADDED = "case.note_added"  # details: {"note_id"}, never the text
 
 

@@ -21,6 +21,7 @@ from app.modules.cases.models import (
     Stage,
     StageEvent,
 )
+from app.modules.cases.service import CaseRow, NeedsAction
 
 # Up to £10 billion: far above any real mortgage, well within the database type.
 Pence = Annotated[int, Field(ge=0, le=1_000_000_000_000)]
@@ -121,6 +122,48 @@ class CaseResponse(BaseModel):
     @classmethod
     def from_case(cls, case: Case) -> Self:
         return cls.model_validate(case, from_attributes=True)
+
+
+class CaseRowResponse(CaseResponse):
+    """A case in a list, with its client's name so the grid can show who it is."""
+
+    client_name: str
+    client_reference: str | None
+
+    @classmethod
+    def from_row(cls, row: CaseRow) -> Self:
+        return cls(
+            **CaseResponse.from_case(row.case).model_dump(),
+            client_name=row.client.name,
+            client_reference=row.client.client_reference,
+        )
+
+
+class DueCaseResponse(CaseRowResponse):
+    days_overdue: int  # 0 means due today
+
+
+class PipelineResponse(BaseModel):
+    cases: list[CaseRowResponse]
+
+
+class NeedsActionResponse(BaseModel):
+    due: list[DueCaseResponse]  # most overdue first
+    no_next_contact: list[CaseRowResponse]  # oldest first
+
+    @classmethod
+    def from_result(cls, result: NeedsAction) -> Self:
+        return cls(
+            due=[
+                DueCaseResponse(
+                    **CaseRowResponse.from_row(row).model_dump(), days_overdue=days
+                )
+                for row, days in result.due
+            ],
+            no_next_contact=[
+                CaseRowResponse.from_row(r) for r in result.no_next_contact
+            ],
+        )
 
 
 class StageEventResponse(BaseModel):
