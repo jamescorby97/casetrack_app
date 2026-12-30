@@ -9,6 +9,8 @@ import { SignupPage } from "@/features/auth/signup-page";
 import { TwoFactorCodePage } from "@/features/auth/two-factor-code-page";
 import { TwoFactorSetupPage } from "@/features/auth/two-factor-setup-page";
 import { NeedsActionPage } from "@/features/needs-action/needs-action-page";
+import { ClientPage } from "@/features/clients/client-page";
+import { NewLeadPage } from "@/features/clients/new-lead-page";
 import { ComingSoon } from "@/features/placeholder/coming-soon";
 import { AppShell } from "@/features/shell/app-shell";
 
@@ -30,7 +32,15 @@ export const routes: RouteObject[] = [
           Component: (await import("@/features/pipeline/pipeline-page")).PipelinePage,
         }),
       },
-      { path: "/clients", element: <ComingSoon title="Clients" /> },
+      {
+        path: "/clients",
+        // Loaded on first visit, like the pipeline (AG Grid).
+        lazy: async () => ({
+          Component: (await import("@/features/clients/clients-page")).ClientsPage,
+        }),
+      },
+      { path: "/clients/:clientId", element: <ClientPage /> },
+      { path: "/leads/new", element: <NewLeadPage /> },
       { path: "/cases/:caseId", element: <ComingSoon title="Case" /> },
       { path: "*", element: <ComingSoon title="Page not found" /> },
     ],

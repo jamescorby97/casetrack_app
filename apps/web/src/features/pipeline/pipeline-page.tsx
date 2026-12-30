@@ -13,13 +13,14 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { $api } from "@/api/client";
 import type { CaseRow, MortgageType, Stage } from "@/api/types";
-import { DueBadge } from "@/components/due-badge";
+import { NewLeadButton } from "@/components/new-lead-button";
+import { NextContact } from "@/components/next-contact";
 import { StageBar } from "@/components/stage-bar";
 import { Input } from "@/components/ui/input";
+import { selectClass } from "@/components/ui/select";
 import { gridTheme } from "@/lib/ag-grid";
-import { daysOverdue, formatPence, formatShortDate, ukToday } from "@/lib/format";
+import { formatPence, ukToday } from "@/lib/format";
 import { MORTGAGE_TYPE_LABELS } from "@/lib/mortgage-types";
-import { NOT_PROCEEDING_LABELS } from "@/lib/not-proceeding";
 import { STAGES, stageNumber } from "@/lib/stages";
 
 type Include = "complete" | "not_proceeding";
@@ -58,22 +59,7 @@ function ClientCell({ data }: ICellRendererParams<CaseRow>) {
 }
 
 function NextContactCell({ data, context }: ICellRendererParams<CaseRow, unknown, GridContext>) {
-  if (!data) return null;
-  if (data.not_proceeding_reason) {
-    return (
-      <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-        Not proceeding · {NOT_PROCEEDING_LABELS[data.not_proceeding_reason]}
-      </span>
-    );
-  }
-  if (data.next_contact_date === null) return <span className="text-placeholder">Not set</span>;
-  const late = daysOverdue(data.next_contact_date, context.today);
-  return (
-    <span className="flex items-center gap-2">
-      <span className="tabular-nums">{formatShortDate(data.next_contact_date)}</span>
-      {late >= 0 && data.stage !== "complete" && <DueBadge daysOverdue={late} />}
-    </span>
-  );
+  return data ? <NextContact theCase={data} today={context.today} /> : null;
 }
 
 type GridContext = { today: string };
@@ -155,9 +141,6 @@ const COLUMNS: ColDef<CaseRow>[] = [
   },
 ];
 
-const selectClass =
-  "h-8.5 rounded-sm border border-input bg-card px-2 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25";
-
 export function PipelinePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -208,6 +191,7 @@ export function PipelinePage() {
                 : `${String(total)} ${total === 1 ? "case" : "cases"}`)}
           </p>
         </div>
+        <NewLeadButton />
       </header>
 
       <div className="flex flex-wrap items-center gap-2">
