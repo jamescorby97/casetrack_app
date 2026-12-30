@@ -1,0 +1,103 @@
+# End-to-end tests: a real browser (Playwright) against the real web app, the
+# real API and a real Postgres, exactly as `pnpm e2e` runs on a laptop.
+name: E2E
+
+on:
+  pull_request:
+    paths:
+      - "apps/**"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - ".github/workflows/e2e.yml"
+
+# Read-only: this workflow can't push code or change repository settings.
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      # Same Postgres as docker-compose.yml. Throwaway CI-only credentials: it
+      # holds fake test data only and is destroyed when the job ends.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: casetrack
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: casetrack
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U casetrack -d casetrack"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://casetrack:ci-only-password@localhost:5432/casetrack
+      DATABASE_URL: postgresql+psycopg://casetrack_app:ci-only-app-password@localhost:5432/casetrack
+      # Plain http on localhost, like local development.
+      COOKIE_SECURE: "false"
+      CI: "true"
+
+    steps:
+      # Third-party actions are pinned to exact commits, not tags (see api.yml).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          working-directory: apps/api
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/web/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Set up the database
+        working-directory: apps/api
+        run: |
+          uv sync --locked
+          # A fresh 2FA encryption key for this run only (not a real secret):
+          # written to the job's environment, never to the logs.
+          echo "TOTP_ENCRYPTION_KEY=$(uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
+          uv run alembic upgrade head
+          uv run python -m app.scripts.set_app_role_login
+
+      - name: Install the web app and a browser
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      # playwright.config.ts starts the API and the web app itself.
+      - name: End-to-end tests
+        working-directory: apps/web
+        run: pnpm e2e
+
+      # On failure, keep the traces (screenshots, network, DOM at each step).
+      - name: Keep the failure traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces
+          path: apps/web/test-results/
+          retention-days: 7
