@@ -78,3 +78,30 @@ test("not proceeding makes the case read-only until reopened", async ({ page }) 
   await expect(page.getByRole("button", { name: "Edit details" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Move to meeting completed" })).toBeVisible();
 });
+
+test("notes: added, kept, newest first, also on a not-proceeding case", async ({ page }) => {
+  await signUp(page);
+  await newCase(page);
+  const notes = page.getByRole("list", { name: "Notes, newest first" }).getByRole("listitem");
+
+  await page.getByLabel("New note").fill("Called client, waiting on payslips.");
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(notes).toHaveCount(1);
+  await page.getByLabel("New note").fill("Payslips in.\nSending to lender.");
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(notes).toHaveCount(2);
+
+  await page.reload();
+  await expect(notes.first()).toContainText("Payslips in.");
+  await expect(notes.last()).toContainText("Called client");
+
+  await page.getByRole("button", { name: "Mark not proceeding" }).click();
+  await page.getByLabel("Why isn't it proceeding?").selectOption({ label: "Withdrawn" });
+  await page
+    .getByRole("form", { name: "Mark not proceeding" })
+    .getByRole("button", { name: "Mark not proceeding" })
+    .click();
+  await page.getByLabel("New note").fill("Client may come back in March.");
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(notes.first()).toContainText("Client may come back in March.");
+});
