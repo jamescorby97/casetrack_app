@@ -14,7 +14,13 @@ export type Reply = { status?: number; body?: unknown };
 export type FakeApi = Record<string, Reply | ((body: unknown) => Reply)>;
 export type Call = { method: string; path: string; body: unknown };
 
-export function renderApp(path: string, api: FakeApi, { strict = false } = {}) {
+// Replies every logged-in page needs, unless a test gives its own.
+const DEFAULTS: FakeApi = {
+  "GET /api/cases/needs-action": { body: { due: [], no_next_contact: [] } },
+};
+
+export function renderApp(path: string, testApi: FakeApi, { strict = false } = {}) {
+  const api = { ...DEFAULTS, ...testApi };
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",

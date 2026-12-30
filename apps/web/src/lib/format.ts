@@ -44,6 +44,30 @@ export function formatDate(isoDate: string): string {
   return long.format(calendarDate(isoDate));
 }
 
+const ukDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Europe/London",
+});
+const ukLongDate = new Intl.DateTimeFormat("en-GB", {
+  weekday: "long",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Europe/London",
+});
+
+/** A moment (e.g. created_at, stored in UTC) as its UK date: "12 Dec 2026". */
+export function formatUkDate(isoDateTime: string): string {
+  return ukDate.format(new Date(isoDateTime));
+}
+
+/** Today in the UK, for page headers: "Monday 4 Jan 2027". */
+export function formatUkToday(now: Date): string {
+  return ukLongDate.format(now).replace(",", "");
+}
+
 /** 0 → "Due today"; 1 → "1 day overdue"; 7 → "7 days overdue". */
 export function describeOverdue(daysOverdue: number): string {
   if (daysOverdue <= 0) return "Due today";
