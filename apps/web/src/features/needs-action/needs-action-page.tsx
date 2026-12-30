@@ -8,6 +8,7 @@ import type * as React from "react";
 import { $api } from "@/api/client";
 import { CaseTable } from "@/components/case-table";
 import { DueBadge } from "@/components/due-badge";
+import { NewLeadButton } from "@/components/new-lead-button";
 import { formatShortDate, formatUkDate, formatUkToday } from "@/lib/format";
 
 export function NeedsActionPage() {
@@ -15,9 +16,12 @@ export function NeedsActionPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <p className="text-xs font-medium text-muted-foreground">{formatUkToday(new Date())}</p>
-        <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">Needs action</h1>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium text-muted-foreground">{formatUkToday(new Date())}</p>
+          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">Needs action</h1>
+        </div>
+        <NewLeadButton />
       </header>
 
       {query.isPending && <p className="text-muted-foreground">Loading cases…</p>}
