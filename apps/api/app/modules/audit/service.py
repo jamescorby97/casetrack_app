@@ -56,6 +56,7 @@ class AuditAction(StrEnum):
     CASE_STAGE_CHANGED = "case.stage_changed"  # details: {"from", "to"}
     CASE_NOT_PROCEEDING = "case.not_proceeding"  # details: {"reason"}
     CASE_REOPENED = "case.reopened"
+    CASE_NOTE_ADDED = "case.note_added"  # details: {"note_id"}, never the text
 
 
 def record(

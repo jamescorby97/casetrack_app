@@ -5,6 +5,7 @@ row-level security, so either layer alone keeps advisers apart.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -13,7 +14,13 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, NotFound
 from app.modules.audit.service import AuditAction, record
-from app.modules.cases.models import Case, NotProceedingReason, Stage, StageEvent
+from app.modules.cases.models import (
+    Case,
+    CaseNote,
+    NotProceedingReason,
+    Stage,
+    StageEvent,
+)
 from app.modules.clients import service as clients
 from app.modules.identity.service import SessionContext
 
@@ -25,6 +32,15 @@ ACTUAL_FEE_MESSAGE = (
 LEAVING_COMPLETE_MESSAGE = (
     "Remove the actual proc fee before moving this case out of complete."
 )
+
+
+@dataclass(frozen=True)
+class CaseDetail:
+    """Everything the case page shows."""
+
+    case: Case
+    stage_history: list[StageEvent]  # oldest first
+    notes: list[CaseNote]  # newest first
 
 
 def create_case(
@@ -77,7 +93,7 @@ def list_client_cases(
 
 def view_case(
     db: Session, *, user: SessionContext, case_id: uuid.UUID, now: datetime
-) -> tuple[Case, list[StageEvent]]:
+) -> CaseDetail:
     case = _get_own_case(db, user, case_id)
     history = list(
         db.scalars(
@@ -89,8 +105,15 @@ def view_case(
             .order_by(StageEvent.changed_at, StageEvent.id)
         )
     )
+    notes = list(
+        db.scalars(
+            select(CaseNote)
+            .where(CaseNote.adviser_id == user.adviser_id, CaseNote.case_id == case.id)
+            .order_by(CaseNote.created_at.desc(), CaseNote.id)
+        )
+    )
     record(db, AuditAction.CASE_VIEWED, now=now, entity_type="case", entity_id=case.id)
-    return case, history
+    return CaseDetail(case=case, stage_history=history, notes=notes)
 
 
 def update_case(
@@ -201,6 +224,37 @@ def reopen_case(
         db, AuditAction.CASE_REOPENED, now=now, entity_type="case", entity_id=case.id
     )
     return case
+
+
+def add_note(
+    db: Session,
+    *,
+    user: SessionContext,
+    case_id: uuid.UUID,
+    body: str,
+    now: datetime,
+) -> CaseNote:
+    """Add a note. Allowed on not-proceeding cases too (see CLAUDE.md).
+    Notes can't be edited or deleted, so there are no functions for that."""
+    case = _get_own_case(db, user, case_id)
+    note = CaseNote(
+        firm_id=user.firm_id,
+        adviser_id=user.adviser_id,
+        case_id=case.id,
+        body=body,
+        created_at=now,
+    )
+    db.add(note)
+    db.flush()
+    record(
+        db,
+        AuditAction.CASE_NOTE_ADDED,
+        now=now,
+        entity_type="case",
+        entity_id=case.id,
+        details={"note_id": str(note.id)},
+    )
+    return note
 
 
 def _get_own_case(db: Session, user: SessionContext, case_id: uuid.UUID) -> Case:

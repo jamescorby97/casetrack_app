@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -160,3 +161,38 @@ class StageEvent(Base):
     from_stage: Mapped[str | None] = mapped_column(String(32))
     to_stage: Mapped[str] = mapped_column(String(32))
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+NOTE_MAX_LENGTH = 5000
+
+
+class CaseNote(Base):
+    """A dated note on a case. Fixed once written: the app can add notes but
+    never edit or delete them (its database role has no UPDATE or DELETE)."""
+
+    __tablename__ = "case_notes"
+    __table_args__ = (
+        # The case must belong to the same adviser as the note.
+        ForeignKeyConstraint(
+            ["case_id", "adviser_id"],
+            ["cases.id", "cases.adviser_id"],
+            name="fk_case_notes_case_same_adviser",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            f"char_length(btrim(body)) BETWEEN 1 AND {NOTE_MAX_LENGTH}",
+            name="body_length",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    firm_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("firms.id", ondelete="RESTRICT"), index=True
+    )
+    # The author (always the case's own adviser, for now).
+    adviser_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("advisers.id", ondelete="RESTRICT"), index=True
+    )
+    case_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

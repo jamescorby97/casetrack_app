@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
-from app.modules.cases.models import Case, StageEvent
+from app.modules.cases.models import Case, CaseNote, StageEvent
 from app.modules.identity.models import Adviser
 from tests.auth_helpers import logged_in_adviser
 from tests.conftest import Clock
@@ -70,6 +70,7 @@ def attempts(client: TestClient, ids: dict[str, str]) -> dict[str, Any]:
             f"/cases/{case_id}/not-proceeding", json={"reason": "other"}
         ),
         "reopen": client.post(f"/cases/{case_id}/reopen"),
+        "add a note": client.post(f"/cases/{case_id}/notes", json={"body": "Hi"}),
     }
 
 
@@ -100,12 +101,13 @@ def test_nothing_was_changed_by_the_attempts(
         None,
     )
     assert db.scalar(select(func.count()).select_from(Case)) == 1
+    assert db.scalar(select(func.count()).select_from(CaseNote)) == 0
 
 
 # --- In the database, with no filtering by our code ---
 
 
-def test_rls_hides_colleagues_cases_and_history(db: Session) -> None:
+def test_rls_hides_colleagues_cases_history_and_notes(db: Session) -> None:
     firm = make_firm(db)
     alice, andy = make_adviser(db, firm), make_adviser(db, firm)
     alices_case = make_case(db, make_client(db, alice))
@@ -119,12 +121,23 @@ def test_rls_hides_colleagues_cases_and_history(db: Session) -> None:
             changed_at=func.now(),
         )
     )
+    db.add(
+        CaseNote(
+            firm_id=firm.id,
+            adviser_id=alice.id,
+            case_id=alices_case.id,
+            body="Alice's note",
+            created_at=func.now(),
+        )
+    )
     db.flush()
+    for model in (Case, StageEvent, CaseNote):  # Alice sees her own rows
+        assert db.scalar(select(func.count()).select_from(model)) == 1
 
     act_as(db, andy)
 
-    assert db.scalar(select(func.count()).select_from(Case)) == 0
-    assert db.scalar(select(func.count()).select_from(StageEvent)) == 0
+    for model in (Case, StageEvent, CaseNote):
+        assert db.scalar(select(func.count()).select_from(model)) == 0
 
 
 def test_rls_blocks_changing_someone_elses_case(db: Session) -> None:
@@ -208,6 +221,27 @@ def test_database_refuses_a_stage_event_on_another_advisers_case(db: Session) ->
                 case_id=alices_case.id,
                 to_stage="complete",
                 changed_at=func.now(),
+            )
+        )
+        db.flush()
+
+
+def test_database_refuses_a_note_on_another_advisers_case(db: Session) -> None:
+    alice = make_adviser(db, make_firm(db))
+    bella = make_adviser(db, make_firm(db))
+    alices_case = make_case(db, make_client(db, alice))
+
+    with (
+        pytest.raises(IntegrityError, match="fk_case_notes_case_same_adviser"),
+        as_owner(db),
+    ):
+        db.add(
+            CaseNote(
+                firm_id=bella.firm_id,
+                adviser_id=bella.id,
+                case_id=alices_case.id,
+                body="Planted",
+                created_at=func.now(),
             )
         )
         db.flush()

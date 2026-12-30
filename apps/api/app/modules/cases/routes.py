@@ -13,6 +13,8 @@ from app.modules.cases.schemas import (
     CaseListResponse,
     CaseResponse,
     CaseUpdate,
+    NoteCreate,
+    NoteResponse,
     NotProceedingRequest,
     StageChangeRequest,
     StageEventResponse,
@@ -48,10 +50,11 @@ def list_client_cases(
 def get_case(
     case_id: uuid.UUID, user: CurrentAdviser, db: DbSession, now: Now
 ) -> CaseDetailResponse:
-    case, history = service.view_case(db, user=user, case_id=case_id, now=now)
+    detail = service.view_case(db, user=user, case_id=case_id, now=now)
     return CaseDetailResponse(
-        **CaseResponse.from_case(case).model_dump(),
-        stage_history=[StageEventResponse.from_event(e) for e in history],
+        **CaseResponse.from_case(detail.case).model_dump(),
+        stage_history=[StageEventResponse.from_event(e) for e in detail.stage_history],
+        notes=[NoteResponse.from_note(n) for n in detail.notes],
     )
 
 
@@ -103,3 +106,15 @@ def reopen_case(
 ) -> CaseResponse:
     case = service.reopen_case(db, user=user, case_id=case_id, now=now)
     return CaseResponse.from_case(case)
+
+
+@router.post("/cases/{case_id}/notes", status_code=status.HTTP_201_CREATED)
+def add_note(
+    case_id: uuid.UUID,
+    body: NoteCreate,
+    user: CurrentAdviser,
+    db: DbSession,
+    now: Now,
+) -> NoteResponse:
+    note = service.add_note(db, user=user, case_id=case_id, body=body.body, now=now)
+    return NoteResponse.from_note(note)

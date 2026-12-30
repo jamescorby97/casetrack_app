@@ -13,7 +13,9 @@ from typing import Annotated, Any, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.cases.models import (
+    NOTE_MAX_LENGTH,
     Case,
+    CaseNote,
     MortgageType,
     NotProceedingReason,
     Stage,
@@ -84,6 +86,22 @@ class NotProceedingRequest(BaseModel):
     reason: NotProceedingReason
 
 
+class NoteCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    body: str = Field(min_length=1, max_length=NOTE_MAX_LENGTH)
+
+
+class NoteResponse(BaseModel):
+    id: uuid.UUID
+    body: str
+    created_at: datetime
+
+    @classmethod
+    def from_note(cls, note: CaseNote) -> Self:
+        return cls.model_validate(note, from_attributes=True)
+
+
 class CaseResponse(BaseModel):
     id: uuid.UUID
     client_id: uuid.UUID
@@ -118,6 +136,8 @@ class StageEventResponse(BaseModel):
 class CaseDetailResponse(CaseResponse):
     # Oldest first: the case's timeline.
     stage_history: list[StageEventResponse]
+    # Newest first.
+    notes: list[NoteResponse]
 
 
 class CaseListResponse(BaseModel):
