@@ -12,11 +12,12 @@ import { routes } from "@/routes";
 
 export type Reply = { status?: number; body?: unknown };
 export type FakeApi = Record<string, Reply | ((body: unknown) => Reply)>;
-export type Call = { method: string; path: string; body: unknown };
+export type Call = { method: string; path: string; query: string; body: unknown };
 
 // Replies every logged-in page needs, unless a test gives its own.
 const DEFAULTS: FakeApi = {
   "GET /api/cases/needs-action": { body: { due: [], no_next_contact: [] } },
+  "GET /api/cases": { body: { cases: [] } },
 };
 
 export function renderApp(path: string, testApi: FakeApi, { strict = false } = {}) {
@@ -28,7 +29,7 @@ export function renderApp(path: string, testApi: FakeApi, { strict = false } = {
       const url = new URL(request.url);
       const text = await request.text();
       const body: unknown = text ? JSON.parse(text) : undefined;
-      calls.push({ method: request.method, path: url.pathname, body });
+      calls.push({ method: request.method, path: url.pathname, query: url.search, body });
       const handler = api[`${request.method} ${url.pathname}`];
       if (!handler) throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
       const reply = typeof handler === "function" ? handler(body) : handler;

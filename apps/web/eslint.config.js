@@ -20,6 +20,22 @@ export default tseslint.config(
     },
   },
   {
+    rules: {
+      // CLAUDE.md: AG Grid Community only.
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["ag-grid-enterprise", "ag-grid-enterprise/*", "@ag-grid-enterprise/*"],
+              message: "AG Grid Community only (see CLAUDE.md).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // shadcn/ui component files export variants next to the component.
     files: ["src/components/ui/**"],
     rules: { "react-refresh/only-export-components": "off" },

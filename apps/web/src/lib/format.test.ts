@@ -5,6 +5,8 @@ import {
   formatShortDate,
   formatUkDate,
   formatUkToday,
+  daysOverdue,
+  ukToday,
 } from "./format";
 
 test.each([
@@ -43,4 +45,17 @@ test("moments are shown as their UK date", () => {
 
 test("today's UK date for headers", () => {
   expect(formatUkToday(new Date("2027-01-04T09:00:00Z"))).toBe("Monday 4 Jan 2027");
+});
+
+test("today's UK date, even when UTC is still yesterday", () => {
+  expect(ukToday(new Date("2027-06-01T23:30:00Z"))).toBe("2027-06-02");
+  expect(ukToday(new Date("2027-01-04T09:00:00Z"))).toBe("2027-01-04");
+});
+
+test("days overdue", () => {
+  expect(daysOverdue("2026-12-28", "2027-01-04")).toBe(7);
+  expect(daysOverdue("2027-01-04", "2027-01-04")).toBe(0);
+  expect(daysOverdue("2027-01-07", "2027-01-04")).toBe(-3);
+  // Across the clocks changing (29 March 2027): still whole days.
+  expect(daysOverdue("2027-03-27", "2027-03-30")).toBe(3);
 });
