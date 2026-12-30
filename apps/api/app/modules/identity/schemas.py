@@ -1,11 +1,27 @@
 """Request and response shapes for the identity module's endpoints."""
 
 import uuid
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.modules.identity.models import Adviser
+
+# A password exactly as typed. Spaces at either end are part of it, so it is
+# never trimmed, even in a model that trims its other text fields: sign-up and
+# login must see the same characters, or the adviser can't log in.
+Password = Annotated[
+    str,
+    StringConstraints(strip_whitespace=False),
+    Field(json_schema_extra={"format": "password"}),
+]
 
 
 class SignupRequest(BaseModel):
@@ -20,8 +36,7 @@ class SignupRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=200)
     # Length and strength rules are checked in the service (app/core/passwords.py).
-    # Not stripped: spaces at either end are part of the password.
-    password: str = Field(json_schema_extra={"format": "password"})
+    password: Password
     firm_name: str | None = Field(default=None, min_length=1, max_length=200)
     invite_code: str | None = Field(default=None, min_length=1, max_length=64)
 
@@ -57,7 +72,7 @@ class LoginRequest(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
 
     email: EmailStr
-    password: str = Field(json_schema_extra={"format": "password"})
+    password: Password
 
 
 class LoginResponse(BaseModel):

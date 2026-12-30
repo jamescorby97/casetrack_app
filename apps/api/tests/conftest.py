@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.clock import utcnow
 from app.core.config import get_settings
 from app.core.database import get_session_factory
+from app.main import API_PREFIX
 from app.main import app as main_app
 
 TEST_DB_NAME = "casetrack_test"
@@ -141,19 +142,22 @@ def db(session_factory: sessionmaker[Session]) -> Iterator[Session]:
         yield session
 
 
-def make_client(app: FastAPI, session_factory: sessionmaker[Session]) -> TestClient:
+def make_client(
+    app: FastAPI, session_factory: sessionmaker[Session], *, prefix: str = ""
+) -> TestClient:
     """A TestClient whose requests use the test transaction.
 
     Uses https so the Secure session cookie is sent back, as in a real browser.
+    Paths are relative to `prefix`: with "/api", get("/cases") asks for /api/cases.
     """
     app.dependency_overrides[get_session_factory] = lambda: session_factory
-    return TestClient(app, base_url="https://testserver")
+    return TestClient(app, base_url=f"https://testserver{prefix}")
 
 
 @pytest.fixture
 def client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     """The real app, talking to the test database."""
-    yield make_client(main_app, session_factory)
+    yield make_client(main_app, session_factory, prefix=API_PREFIX)
     main_app.dependency_overrides.clear()
 
 
