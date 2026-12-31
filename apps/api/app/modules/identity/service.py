@@ -236,6 +236,27 @@ class SessionContext:
     two_factor_completed: bool
 
 
+# Stands in for a session when a script acts as an adviser (see act_as_adviser).
+NO_SESSION = uuid.UUID(int=0)
+
+
+def act_as_adviser(db: Session, *, email: str) -> SessionContext | None:
+    """For scripts run by us on the server, never for routes: act as the
+    adviser with this login email, as if they'd logged in, so other modules'
+    functions run as them under row-level security. None if there's no such
+    adviser. There's no login session, so session_id is NO_SESSION.
+    """
+    adviser = _find_adviser_by_email(db, email)
+    if adviser is None:
+        return None
+    return SessionContext(
+        session_id=NO_SESSION,
+        adviser_id=adviser.id,
+        firm_id=adviser.firm_id,
+        two_factor_completed=False,
+    )
+
+
 def log_in(
     db: Session, *, email: str, password: str, now: datetime
 ) -> LoginSucceeded | LoginFailed:

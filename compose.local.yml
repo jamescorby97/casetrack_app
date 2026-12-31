@@ -1,0 +1,129 @@
+# A production-like Casetrack on this Mac: the real container images, HTTPS,
+# Secure cookies, migrations as their own step, and its own database (separate
+# from the dev one in docker-compose.yml). Run from the repo root:
+#
+#   docker compose -f compose.local.yml up --build -d     then open https://localhost:8443
+#   docker compose -f compose.local.yml down               stop (data is kept)
+#   docker compose -f compose.local.yml down -v            stop and wipe everything
+#
+# Fake data: sign up at https://localhost:8443/signup, then fill your account
+# with about 20 fake clients and their cases (see app/scripts/fake_data.py):
+#   docker compose -f compose.local.yml run --rm -T api python -m app.scripts.fake_data you@example.com
+#
+# LOCAL ONLY, FAKE DATA ONLY. The database passwords below are written here on
+# purpose: the database can't be reached from outside Docker and holds nothing
+# real. The 2FA encryption key is NOT written here: it's generated on the first
+# run and kept in the `secrets` volume. Azure gets all of these from Key Vault.
+
+name: casetrack-local
+
+# Shared by every service that runs the API image.
+x-api: &api
+  build: ./apps/api
+  image: casetrack-api:local
+  environment:
+    DATABASE_URL: postgresql+psycopg://casetrack_app:local-stack-app-password@db:5432/casetrack
+    # Lets app.scripts.fake_data run here, and only here (see that script).
+    CASETRACK_FAKE_DATA: allowed
+  volumes:
+    - secrets:/run/local-secrets:ro
+  # Reads the generated key into the environment, then runs the service's
+  # command. ($$ is a plain $ once Compose has read this file.)
+  entrypoint:
+    - /bin/sh
+    - -c
+    - export TOTP_ENCRYPTION_KEY="$$(cat /run/local-secrets/totp_encryption_key)" && exec "$$@"
+    - --
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: casetrack
+      POSTGRES_PASSWORD: local-stack-owner-password
+      POSTGRES_DB: casetrack
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # No `ports:`: only the other containers can reach it. To look inside:
+    #   docker compose -f compose.local.yml exec db psql -U casetrack
+    healthcheck:
+      # Over TCP, so it can't pass during the image's first-start setup.
+      test: ["CMD-SHELL", "pg_isready -h localhost -U casetrack -d casetrack"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Makes the 2FA encryption key once, on the very first run; every later run
+  # keeps it (a new key would break every adviser's 2FA). Readable only by the
+  # API's user (10001). Runs as root just to write into the new volume.
+  key:
+    <<: *api
+    user: "0"
+    volumes:
+      - secrets:/run/local-secrets
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import os
+        from pathlib import Path
+        from cryptography.fernet import Fernet
+        path = Path("/run/local-secrets/totp_encryption_key")
+        if path.exists():
+            print("2FA key: keeping the existing one")
+        else:
+            path.write_text(Fernet.generate_key().decode())
+            os.chown(path, 10001, 10001)
+            path.chmod(0o400)
+            print("2FA key: made a new one")
+
+  # Brings the database up to date, as the owner, then exits. The API waits
+  # for it to succeed. Also gives casetrack_app its password (local only; in
+  # Azure, Terraform does that).
+  migrate:
+    <<: *api
+    environment:
+      DATABASE_URL: postgresql+psycopg://casetrack_app:local-stack-app-password@db:5432/casetrack
+      MIGRATION_DATABASE_URL: postgresql+psycopg://casetrack:local-stack-owner-password@db:5432/casetrack
+    command: ["sh", "-c", "alembic upgrade head && python -m app.scripts.set_app_role_login"]
+    depends_on:
+      db:
+        condition: service_healthy
+      key:
+        condition: service_completed_successfully
+
+  api:
+    <<: *api
+    # The image's own command (uvicorn), as in Azure.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  web:
+    build: ./apps/web
+    image: casetrack-web:local
+    ports:
+      # 127.0.0.1: only this Mac, not other machines on the network.
+      - "127.0.0.1:8443:8443"
+    volumes:
+      # Caddy's local certificate authority: kept, so trusting it once lasts.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  secrets:
+  caddy-data:
+  caddy-config:

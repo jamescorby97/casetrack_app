@@ -1,0 +1,16 @@
+# Everything Docker may read when building the API image. Keep secrets and
+# local clutter out: the Dockerfile only copies named files, but this stops
+# them even being sent to Docker.
+.env
+.env.*
+.venv/
+**/__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+tests/
+README.md
+Dockerfile
+.dockerignore

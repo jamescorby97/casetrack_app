@@ -1,0 +1,10 @@
+# Everything Docker may read when building the web image. The build installs
+# its own node_modules and writes its own dist/.
+node_modules/
+dist/
+test-results/
+playwright-report/
+.env
+.env.*
+Dockerfile
+.dockerignore
