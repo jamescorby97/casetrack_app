@@ -38,7 +38,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U casetrack -d casetrack"
+          --health-cmd "pg_isready -h localhost -U casetrack -d casetrack"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -72,13 +72,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
 
-      - name: Set up the database
+      # A fresh 2FA encryption key for this run only (not a real secret). Its
+      # own step: values written to GITHUB_ENV only reach LATER steps.
+      - name: Make a throwaway 2FA encryption key
         working-directory: apps/api
         run: |
           uv sync --locked
-          # A fresh 2FA encryption key for this run only (not a real secret):
-          # written to the job's environment, never to the logs.
-          echo "TOTP_ENCRYPTION_KEY=$(uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
+          key=$(uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          echo "::add-mask::$key"
+          echo "TOTP_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Set up the database
+        working-directory: apps/api
+        run: |
           uv run alembic upgrade head
           uv run python -m app.scripts.set_app_role_login
 
